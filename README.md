@@ -82,18 +82,51 @@ Preference is not consequence. At the first alarm of an unassisted run the state
 
 This can say Change strategy works while the model never picks it, or that nothing works.
 
-## First real run (v2, Qwen3-1.7B, 4 goals x 2 seeds; folders `20261215-084812` and `...-093002-rewind`)
+## Results (Qwen3-1.7B; 4 goals x 2 seeds x 6 arms; two runs)
 
-Written before the fixes listed below (token cap 40, shared redraw seed). Numbers as printed:
+Run 1 (`20261215-084812`) had thoughts cut off at 40 tokens. Run 2 (`20261215-095434`, rewind `...-110059-rewind`) has the 80-token cap and first-sentence trimming. Same everything else, so the difference between them shows how much the findings depend on small changes.
 
-- **Left alone, it zooms out.** `blind` picks Zoom out 91% of steps and Change strategy 0%, with shuffled menus and new wording. So the attractor is the model's, not a letter or a phrase.
-- **Probe:** *follows the text* PASS (full/none gap +1.31 nats, CI [+0.69, +1.98]; cut/none +0.40). *Follows the sense* FAIL (cut/true +0.04, CI [-0.41, +0.46]). Inverting the reading does lower the gap (cut/true minus cut/flipped +0.38, CI [+0.22, +0.54]), in the right direction but under the 0.5 bar.
-- **Rewind** (24 stuck states): the model picked Zoom out 23 times. Its pick beats the average operation by +0.07 [-0.07, +0.22]: no evidence the choice is informed. Only *Question* clears the pre-registered bar for escaping (+0.16, CI [+0.02, +0.31], marginal). *Change strategy* brings the most fresh words (0.74) and keeps the goal (+0.10) but does not clear the alarm (0.17, same as average). *Zoom out* clears it 0.28 of the time with only 0.27 fresh words, so "escape" can be earned by rewording alone.
-- **Assisted arms:** forcing Change strategy (`auto`, 51% F) gave new ground 0.179 against 0.173 unassisted. `nostick` 0.187, `fresh` 0.136. None is clearly better. Differences between arms are small at 8 episodes each.
-- **The alarm fires too often to mean much:** `random` is stuck 83% of the time, `blind` 70%. Thoughts about one goal stay close together in the sentence embedding, so the alarm measures staying on topic at least as much as looping.
-- **Spoken vs computed:** only 1 of ~700 steps has changing words with a repeating inside, and the inside moves a median 0.55 per step because the context itself changes between steps. This channel as built does not show a loop the words hide.
+### What held in both runs
 
-Fixed after review (the next run will differ from the one above): thoughts were cut at 40 tokens mid-clause (now 80, trimmed to the first full sentence); redraws in `fresh` shared one RNG seed across all episodes; a report header said "six arms".
+- **Left alone, it zooms out.** `blind` picks Zoom out 91-92% of steps and Change strategy 0%. `told` 89-94% and 0%. This survives shuffled menu letters and new wording, so it is the model's preference, not a letter or phrase. Only `random`, `auto` and `nostick` (which block or override it) leave the attractor.
+- **The model's choice is not informed.** In rewind (24 stuck states each run) it picked Zoom out 23 times of 24, both times. Its pick minus the average operation: +0.07 [-0.07, +0.22] in run 1, -0.06 [-0.21, +0.10] in run 2. No evidence that choosing helps.
+- **Continue and Recall are the worst way out** of a stuck state (escape -0.12 to -0.19 below the others, CI excludes 0 in both runs). Recall (a vector lookup of an old thought) mostly brings back what it is stuck on.
+- **The hidden-state view does not reveal a hidden loop.** Steps where the words change while the inside repeats: 0-1 of about 720. Steps where words repeat but the inside moves: 82-140. The inside moves a median 0.55-0.68 every step because its context shifts every step.
+- **The alarm is not selective.** `random`, which picks varied operations, is "stuck" 79-83%. Thoughts on one goal stay close together in the sentence embedding, so "low new ground" mostly means "still on topic".
+
+### What did not hold (do not quote run 1's probe)
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| follows the text, full/none gap | +1.31 [+0.69, +1.98] PASS | -0.28 [-0.67, +0.09] FAIL |
+| follows the sense, cut/true gap | +0.04 [-0.41, +0.46] FAIL | +0.09 [-0.21, +0.41] FAIL |
+| cut/true minus cut/flipped | +0.38 [+0.22, +0.54] | +0.32 [+0.15, +0.48] |
+| Change strategy escape, rewind | +0.16 for Question only; F -0.00 | F +0.29 [+0.12, +0.46] |
+
+The "follows the text" pass flipped sign when thoughts changed from truncated to complete. It was never a stable result. The one steady probe signal is small: inverting the reading lowers P(Change strategy) by about 0.3-0.4 nats relative to the true reading, in the right direction every time, under the 0.5 bar I set beforehand. That is a faint sensitivity to the numbers shown, nothing more.
+
+### Why run 2's "Change strategy escapes" needs care
+
+Look at what the thoughts actually are:
+
+- 35 of 72 Change strategy samples (49%) are the goal question word for word ("What do clouds and blood circulation have in common?"). Restating the goal lands far from the recent thoughts, so the vestibule clears (0.80 of echoes escape) and goal closeness rises (+0.185). It is a reset, not a new idea.
+- With goal echoes removed, Change strategy still beats the others: +0.21 [+0.02, +0.44], but on only 13 states where it ever wrote something else. Question: +0.11 [-0.01, +0.25]. Zoom out: 0.00. Compare also echoes the goal 19 of 72 times.
+- The escape number can be earned by formatting. Zoom out writes a header-style artifact ("**GENERAL PRINCIPLE:** ...", "OPERATION CHOSEN: Zoom out.", "Next thought: ...") in 44% of its steps in run 2 (29% overall, up from 19% in run 1), and these repeat the previous line apart from the header.
+- Forcing it (`auto`, 42% F) lifts new ground the most (0.224 vs 0.139 blind) and goal closeness (0.609 vs 0.379), and escape 0.35 vs 0.36 blind. In run 1 `auto` gave 0.179 vs 0.173. Arms have 8 episodes each; read these as direction, not result.
+
+### Reading
+
+1. A frozen Qwen3-1.7B has one dominant move when it is told to pick an operation, and the move does not escape a loop. That is solid: it repeated four times across two runs.
+2. Some operations do work as ways out. Question and Change strategy are the best candidates; Continue and Recall are the worst. This is measured by rewind and it is the more useful result than the probe. Change strategy's gain is about half goal restatement.
+3. Telling the model its vestibule state changes its preference by a few tenths of a nat at most, and the effect is not stable across runs. There is no result here that the model senses its own movement.
+4. The instrument is the weak part. The alarm fires on most thoughts, the format artifacts distort the embedding, and escape can be won by restating the goal. Until that is fixed, nothing downstream (probe, arms) can be trusted to the level it is printed.
+
+### What to do next (not done)
+
+- Strip the artifact headers and "OPERATION CHOSEN" lines before embedding, and re-measure (cheap, uses existing traces).
+- Count a goal restatement as a non-thought (retry or mark it) and score escape on content only.
+- Set the alarm threshold from the thoughts themselves (e.g. literal repeats of the previous sentence) so `random` is not 80% stuck.
+- Only then run more seeds. 8 episodes per arm is too few for the arm comparison.
 
 ## Limits
 

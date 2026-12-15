@@ -21,6 +21,12 @@ import tb
 
 OPS6 = list('ABCDEF')
 
+def echoes_goal(thought, goal):
+    """The thought is the goal question again (restating the goal is not a new idea)."""
+    t = thought.strip().rstrip('?.').lower()
+    return t == goal.rstrip('?.').lower() or goal.lower()[:40] in thought.lower()
+
+
 def branch(run, k=3):
     """From the run's current state, K samples per operation. Changes nothing in the run."""
     pre = run.prestate()
@@ -81,6 +87,20 @@ def table(states, seed=0):
                      f"{mean(rate(s,op,'new') for s in states):6.2f} {mean(rate(s,op,'fresh') for s in states):6.2f} "
                      f"{mean(rate(s,op,'goal') for s in states):6.2f} {mean(gd):+12.3f} {verdict}"
                      f"{'' if abs(mean(gd))<=0.1 else ' (intention drifts)'}")
+    lines += ['','same comparison with thoughts that merely restate the goal left out (states with every sample echoing are skipped):']
+    for op in OPS6:
+        d = []
+        def clean(s,o):
+            v = [float(r['escape']) for r in s['ops'][o] if not echoes_goal(r['thought'],s['goal'])]
+            return mean(v) if v else None
+        for s in states:
+            a = clean(s,op); oth = [x for x in (clean(s,o) for o in OPS6 if o != op) if x is not None]
+            if a is not None and oth:
+                d.append(a-mean(oth))
+        n_echo = sum(echoes_goal(r['thought'],s['goal']) for s in states for r in s['ops'][op])
+        m,lo,hi = ci(d,rng)
+        lines.append(f"{op+' '+tb.NAMES[op]:16} echoes the goal {n_echo:3d}/{sum(len(s['ops'][op]) for s in states)}   "
+                     f"escape vs others {m:+.2f} [{lo:+.2f},{hi:+.2f}]  states {len(d)}")
     pick = [(rate(s,s['pick'],'escape')-allmean(s,'escape')) for s in states]
     m,lo,hi = ci(pick,rng)
     n = {o:sum(s['pick']==o for s in states) for o in OPS6}

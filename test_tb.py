@@ -156,6 +156,9 @@ class Tests(unittest.TestCase):
         text = rewind.table([b,b])
         self.assertIn('model\'s pick',text)
         self.assertIn('no stuck states',rewind.table([]))
+        self.assertIn('restate the goal',text)
+        self.assertTrue(rewind.echoes_goal('What links a river delta to a nervous system?','What links a river delta to a nervous system?'))
+        self.assertFalse(rewind.echoes_goal('Deltas branch.','What links a river delta to a nervous system?'))
 
 if __name__=='__main__':
     unittest.main()
