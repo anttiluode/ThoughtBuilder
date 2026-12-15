@@ -230,6 +230,37 @@ Third run (`...-170313-discover`): Test now works (78 of 78 valid, up to 7 obser
 
 Smoke test with the formula slot (`...-172956-discover`, 2 rules x 1 seed; an earlier smoke test, `...-172023-discover`, ran before this fix was pulled and shows the old prose): Revise 46 of 46 usable, Start over 18 of 19, no doubled `f(a,b) = f(a,b) =` prefixes, no Revise before any observation. Test and formula channels both work now. First real signal: the `cycle` arm solved `a*b` (accuracy 1.0 from step 12) by revising after seeing mismatches. On `a+2*b` it wrote the same wrong formula `(a + b) * (a + b - 1) // 2` for ten steps in a row while being shown what was wrong: a loop at the level of the formula, not the sentence. Qwen's own arm still spends 44% of steps on Reflect. Two rules and one seed prove nothing about the arms; the full run is the first real test.
 
+### First full run (`20261215-173524-discover`: 12 rules x 2 seeds x 4 arms, 16 steps)
+
+Channels work: Test 337 of 337 valid, Revise 97%, Start over 94%. Everything else is hard for a 1.7B model with no thinking tokens.
+
+| arm | final | mean over steps | solved at the end | best ever | knowledge loss |
+|---|---:|---:|---:|---:|---:|
+| qwen | 0.11 | 0.09 | 0 of 24 | 0.18 | 0.07 |
+| told | 0.08 | 0.10 | 1 | 0.20 | 0.11 |
+| random | 0.05 | 0.07 | 0 | 0.20 | 0.14 |
+| cycle (assisted) | 0.17 | 0.14 | 2 | 0.22 | 0.06 |
+
+- **Almost nothing is solved.** Accuracy sits near chance (0.05-0.2) on 10 of 12 rules in every arm. The solves are `a*b` (cycle: both seeds; qwen, told, random: one each) and `(a+b)//2` (told, one seed). These are strong priors for a language model, so a solve is not shown to be driven by the observations.
+- Arm comparisons (paired by rule and seed): qwen minus random mean +0.024 [-0.007, +0.056], not distinguishable; told minus qwen +0.011 [-0.064, +0.109]; **cycle minus random +0.074 [+0.019, +0.149], final +0.113 [+0.017, +0.229]**. Software-assisted retry-until-fixed beats random; Qwen choosing its own operations does not clearly beat random. `qwen` picks Reflect 44% of the time.
+- **Retention.** 4 solves happened in the arms where the newest formula always becomes the belief (qwen, told, random); 3 of the 4 were overwritten again. The 2 solves in `cycle` were kept, because software refuses to Revise a formula with no mismatches. Numbers this small show a pattern, not a rate.
+- **Correction to how this was first read** (a ChatGPT review described Qwen as "destroying its own discovery", with 99.9% on Revise at the step after the solve): the operation prompt never told Qwen whether its formula fit the observations, so it could not have chosen to keep it; and `random`, which has no judgment at all, also lost its solve. That is what the overwrite rule does, not evidence of an executive decision. It is open whether Qwen would keep a fitting formula if told it fits (`predictive`, below).
+- **The vestibule detects repetition, including repetition of being right.** Calibration is now -0.12 [-0.18, -0.07] over 93 episodes: alarm steps are followed by less progress. But "the text is identical to the last step" gives -0.085 [-0.14, -0.02], the same effect; among steps where the formula changed the alarm gap is -0.03 [-0.13, +0.07], and among steps with a formula at accuracy 0 it is +0.03 [-0.08, +0.13]. The alarm adds nothing beyond "it said the same thing again", and it fired on 82% of the 50 steps where the formula was fully right. As a stuck detector it does not work, as expected for geometry of written actions.
+
+### New arms and a mechanistic check
+
+- `predictive`: like `qwen`, but the prompt says how many observations the current formula fits ("fits 3 of 3 observations"). Tests whether information alone stops it overwriting a good formula.
+- `protected` (assisted): the belief is the best-fitting formula Qwen has ever written (earliest wins ties); a worse new one appears as "last tried" and cannot overwrite it. Tests whether software retention is what is needed.
+- New report table: best accuracy ever, final, knowledge loss (best minus final), solves, solves lost, first solve step.
+
+        python3.13 -u discover.py --arms qwen predictive protected cycle random --seeds 3
+
+- `fitprobe.py` asks whether Qwen has any internal sense that a formula fits the evidence, with no software in the loop. Each rule formula is shown under evidence that fits it and evidence that contradicts it (so the signal cannot be a liking for "a*b"); a probe on the hidden state is trained on other rules' evidence and tested on a held-out rule; it is compared with asking the model "does it fit?". Pre-registered: an internal signal is present if the within-formula AUC has CI lower bound above 0.5 at some block and the probe beats the behavioural answer. Best block is chosen after the fact: an upper bound. A planted-signal test finds a planted signal and reports none on noise.
+
+        python3.13 -u fitprobe.py
+
+Not built: an "Aha" event signal (error drop x constraint satisfaction x representation change) and phase-coherence measures from a ChatGPT proposal. The first is arithmetic on quantities the software already computes (mismatches, agreement), so it would say nothing about Qwen; the second fires on any fluent token run unless heavily controlled. `fitprobe.py` is the version of that question that can come out negative.
+
 Limits: 12 rules is small and 3 of them are easy for any model that guesses; invalid outputs (no parseable pair or formula, a repeated or unavailable pair) waste the step and are counted; the vestibule embeds short strings like "a=3, b=4", where it has little to read. Only the tiny-model tests have run.
 
 ### What to do next (not done)

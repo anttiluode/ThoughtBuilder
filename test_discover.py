@@ -2,7 +2,7 @@ import json, tempfile, unittest
 from pathlib import Path
 import torch
 from transformers import Qwen3Config, Qwen3ForCausalLM
-import tb, discover
+import tb, discover, fitprobe
 from test_tb import TinyTok
 
 class Tests(unittest.TestCase):
@@ -94,6 +94,64 @@ class Tests(unittest.TestCase):
         pair = ep.choose_pair(None)
         ep.said[pair] = ep.fn(*pair); ep.obs[pair] = ep.truth(*pair)
         self.assertIn('your formula then said',ep.context())
+
+    def test_predictive_and_protected_arms(self):
+        for arm in ('predictive','protected'):
+            ep = discover.Episode(self.mind,6,arm,0,steps=6,window=3)
+            ep.obs = {(1,2):2,(1,3):3,(2,3):6}
+            ep.adopt('a*b',discover.formula_fn('a*b'))
+            self.assertIn('fits 3 of 3',ep.context())
+            ep.adopt('a+b',discover.formula_fn('a+b'))               # a worse formula is written later
+            if arm == 'predictive':
+                self.assertEqual(ep.formula,'a+b')                     # it overwrites the belief
+                self.assertIn('fits 0 of 3',ep.context())
+            else:
+                self.assertEqual(ep.formula,'a*b')                     # protected: the belief is kept
+                ctx = ep.context()
+                self.assertIn('ESTABLISHED FORMULA',ctx); self.assertIn('LAST TRIED: f(a,b) = a+b',ctx)
+                self.assertIn('fits 0 of 3',ctx)
+                ep.obs[(3,3)] = 9                                       # evidence arrives: a*b still fits
+                ep.rebest(); self.assertEqual(ep.formula,'a*b')
+                ep.obs[(4,4)] = 8                                       # now a+b fits that one, a*b does not; ranking recomputed
+                ep.rebest(); self.assertEqual(ep.fit(ep.fn),max(ep.fit(f) for _,f in ep.tried))
+            self.assertNotIn(discover.RULES[6],ep.context())
+        e = discover.Episode(self.mind,1,'protected',0,steps=5,window=3).run()
+        self.assertEqual(len(e['steps']),5)
+        plain = discover.Episode(self.mind,1,'qwen',0,steps=1,window=3)
+        plain.obs = {(1,2):2}; plain.adopt('a*b',discover.formula_fn('a*b'))
+        self.assertNotIn('fits',plain.context())                       # the original arms do not get fit information
+
+    def test_knowledge_table(self):
+        mk = lambda arm,accs: dict(arm=arm,rule_index=0,seed=0,steps=[dict(acc=a) for a in accs])
+        text = discover.knowledge([mk('x',[0,1.0,0.1]),mk('x',[0,0,0]),mk('y',[0,1.0,1.0])])
+        self.assertIn('lost it',text)
+        row = [l for l in text.split('\n') if l.startswith('x ')][0].split()
+        self.assertEqual(row[5],'1'); self.assertEqual(row[6],'1')     # one solve, lost
+        row = [l for l in text.split('\n') if l.startswith('y ')][0].split()
+        self.assertEqual(row[6],'0')
+
+    def test_fitprobe_plumbing(self):
+        rows = fitprobe.dataset(tables=2)
+        self.assertEqual(len(rows),12*2*len(fitprobe.FORMULAS))
+        for r in rows:
+            fn = discover.formula_fn(r['formula'])
+            self.assertEqual(r['fits'],int(all(fn(a,b) == y for (a,b),y in r['obs'])))
+        self.assertTrue(any(r['fits'] for r in rows) and any(not r['fits'] for r in rows))
+        for f in discover.RULES:                                  # every rule formula appears under fitting AND contradicting evidence
+            self.assertEqual({r['fits'] for r in rows if r['formula'] == f},{0,1},f)
+        self.assertNotIn('rule',fitprobe.build_prompt(rows[0]['obs'],'a+b').lower().replace('rules',''))
+        sub = rows[:60]
+        feats,beh = fitprobe.measure(self.mind,sub,[1,2])
+        self.assertEqual(feats[1].shape[0],60); self.assertEqual(len(beh),60)
+        self.assertAlmostEqual(fitprobe.auc([1,2,3,4],[0,0,1,1]),1.0)
+        self.assertAlmostEqual(fitprobe.auc([1,1,1,1],[0,0,1,1]),0.5)
+        # a probe on a planted signal must find it, and report no signal on noise
+        torch.manual_seed(0)
+        X = torch.randn(len(rows),16); y = [r['fits'] for r in rows]
+        Xs = X.clone(); Xs[:,0] += torch.tensor(y,dtype=torch.float32)*3
+        text = fitprobe.analyse(rows,{1:Xs},[0.0]*len(rows))
+        self.assertIn('PRESENT',text)
+        self.assertIn('NOT SHOWN',fitprobe.analyse(rows,{1:X},[0.0]*len(rows)))
 
     def test_scripted_solver_reaches_full_accuracy(self):
         """Plumbing check with no model: feed the right formula through the same path."""

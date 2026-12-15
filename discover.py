@@ -21,6 +21,12 @@ Arms (same hidden rules, same seeds, 16 steps):
   told      the same, plus the vestibule reading as a line of text
   random    operations drawn at random
   cycle     software rule: Revise when the formula contradicts an observation, else Test   (assisted)
+  predictive  like qwen, but the prompt also says how many observations the current formula fits ("fits 3 of 3")
+  protected   predictive, and the formula held as Qwen's belief is the best-fitting one it has ever written
+              (earliest wins ties); a worse new formula is shown as "last tried" and cannot overwrite it   (assisted)
+The first full run showed the retention problem: of 4 solves by Qwen-chosen or random arms, 3 were overwritten.
+Nothing in the prompt ever told Qwen that its formula fitted, so `predictive` asks whether information is enough,
+and `protected` whether software retention is needed.
 Content is always written by Qwen. Only the operation differs between arms.
 
 Pre-registered (paired by rule and seed; 95% bootstrap over episodes):
@@ -134,8 +140,10 @@ class Episode:
         self.m,self.rule,self.arm,self.seed,self.steps,self.window,self.cfg = mind,rule_index,arm,seed,steps,window,cfg
         self.truth,self.reserved = make_world(rule_index,seed)
         self.rng = random.Random(f'ep-{rule_index}-{arm}-{seed}')
+        assert arm in ('qwen','told','random','cycle','predictive','protected'),arm
         self.obs,self.said,self.thoughts,self.Z,self.log = {},{},[],[],[]
         self.formula,self.fn = None,None
+        self.tried,self.last_tried = [],None
         self.zg = mind.embed(HEADER)
         self.t = 0
         self.rate = 0
@@ -148,13 +156,44 @@ class Episode:
                         for (a,b),y in self.obs.items()) or '  (none yet)'
         recent = '\n'.join(f'- {t}' for t in self.thoughts[-self.window:]) or '- (nothing yet)'
         parts = [HEADER,'OBSERVATIONS:\n'+obs,
-                 'CURRENT FORMULA: '+(f'f(a,b) = {self.formula}' if self.formula else 'none yet'),
+                 self.formula_block(),
                  'WHAT YOU WROTE RECENTLY:\n'+recent]
         if readout:
             parts.append(readout)
         if extra:
             parts.append(extra)
         return '\n\n'.join(parts)
+
+    def fit(self, fn):
+        n = len(self.obs)
+        return n - len(mismatches(fn,self.obs)) if fn else 0
+
+    def formula_block(self):
+        if not self.formula:
+            return 'CURRENT FORMULA: none yet'
+        n = len(self.obs)
+        if self.arm not in ('predictive','protected'):
+            return f'CURRENT FORMULA: f(a,b) = {self.formula}'
+        fit = (f'fits {self.fit(self.fn)} of {n} observations' if n else 'no observations yet to check it against')
+        if self.arm == 'predictive' or not self.last_tried or self.last_tried[0] == self.formula:
+            return f'CURRENT FORMULA: f(a,b) = {self.formula}   ({fit})'
+        lt = self.last_tried
+        return (f'ESTABLISHED FORMULA (best fit so far): f(a,b) = {self.formula}   ({fit})\n'
+                f'LAST TRIED: f(a,b) = {lt[0]}   (fits {self.fit(lt[1])} of {n} observations)')
+
+    def adopt(self, f, fn):
+        """A new formula was written. qwen/told/random/predictive: it becomes the belief. protected: the best-fitting
+        formula ever written stays the belief (earliest wins ties)."""
+        self.last_tried = (f,fn)
+        self.tried.append((f,fn))
+        if self.arm != 'protected':
+            self.formula,self.fn = f,fn
+        else:
+            self.rebest()
+
+    def rebest(self):
+        if self.tried:
+            self.formula,self.fn = max(self.tried,key=lambda t: (self.fit(t[1]),-self.tried.index(t)))
 
     def layout(self, t):
         return random.Random(f'dmenu-{self.rule}-{self.seed}-{t}').sample(ORDER,len(ORDER))
@@ -290,7 +329,7 @@ def summary(episodes, seed=0):
     def paired(a,b,f):
         ks = [k for k in by[a] if k in by[b]]
         return _boot([f(by[a][k])-f(by[b][k]) for k in ks],rng)
-    for a,b in (('qwen','random'),('told','qwen'),('cycle','qwen'),('cycle','random')):
+    for a,b in (('qwen','random'),('told','qwen'),('cycle','qwen'),('cycle','random'),('predictive','qwen'),('protected','predictive'),('protected','cycle')):
         if a in by and b in by:
             m,lo,hi = paired(a,b,lambda e: mean(curve(e)))
             f,flo,fhi = paired(a,b,lambda e: curve(e)[-1])
@@ -320,13 +359,28 @@ def calibration(episodes, horizon=3, seed=0):
     return (f'calibration: P(accuracy rises within {horizon} steps | alarm) minus P(... | calm) = {m:+.2f} [{lo:+.2f}, {hi:+.2f}] '
             f'over {len(gaps)} episodes with both ({n_a} alarm steps, {n_c} calm steps)\n  -> {verdict}')
 
+def knowledge(episodes):
+    """Best accuracy ever reached, final, and knowledge loss = best - final. A solve is accuracy 1.0 on the reserved
+    pairs at some step; lost = solved earlier but not at the end."""
+    lines = ['knowledge retention (best = highest accuracy at any step; loss = best minus final)',
+             f"{'arm':10} {'eps':>4} {'best':>6} {'final':>6} {'loss':>6} {'solved':>7} {'lost it':>8} {'first solve':>12}"]
+    for a in dict.fromkeys(e['arm'] for e in episodes):
+        es = [e for e in episodes if e['arm'] == a]
+        best = [max(curve(e)) for e in es]
+        fin = [curve(e)[-1] for e in es]
+        solved = [e for e in es if max(curve(e)) == 1.0]
+        first = [next(i for i,x in enumerate(curve(e)) if x == 1.0) for e in solved]
+        lines.append(f"{a:10} {len(es):4d} {mean(best):6.2f} {mean(fin):6.2f} {mean(b-f for b,f in zip(best,fin)):6.2f} "
+                     f"{len(solved):7d} {sum(curve(e)[-1] < 1.0 for e in solved):8d} {(f'{mean(first):.1f}' if first else '-'):>12}")
+    return '\n'.join(lines)
+
 def chance_line(episodes):
     first = [e['steps'][0]['acc'] for e in episodes if e['steps'][0]['formula']]
     return (f'formulas written on step 1 (any arm): {len(first)} usable, mean accuracy {mean(first):.2f} '
             f'(a random formula scores about 0.05-0.10)') if first else 'no usable formula was written on step 1'
 
 def report(episodes):
-    return '\n\n'.join([summary(episodes),calibration(episodes),chance_line(episodes)])
+    return '\n\n'.join([summary(episodes),knowledge(episodes),calibration(episodes),chance_line(episodes)])
 
 PAGE = '''<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Discover</title><style>
@@ -362,7 +416,7 @@ def main():
     p.add_argument('--rules',type=int,default=len(RULES),help='how many of the 12 hidden rules')
     p.add_argument('--seeds',type=int,default=2)
     p.add_argument('--steps',type=int,default=16)
-    p.add_argument('--arms',nargs='+',default=['qwen','told','random','cycle'])
+    p.add_argument('--arms',nargs='+',default=['qwen','told','random','cycle','predictive','protected'])
     a = p.parse_args()
     model,tok = tb.load(a)
     mind = tb.Mind(model,tok)
