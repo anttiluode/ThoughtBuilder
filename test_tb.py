@@ -61,6 +61,23 @@ class Tests(unittest.TestCase):
             self.assertEqual(e['steps'][-1]['op'],'G')
             self.assertGreaterEqual(len(e['steps'])-1,4)
 
+    def test_first_sentence_and_redraw_seeds(self):
+        self.assertEqual(tb.first_sentence('One idea. Another cut off in'),'One idea.')
+        self.assertEqual(tb.first_sentence('No end here'),'No end here')
+        self.assertEqual(tb.first_sentence('Value 3.5 is fine. Next'),'Value 3.5 is fine.')
+        seen = []
+        orig = self.mind.write
+        self.mind.write = lambda user,op,extra='',words=80,seed=None: (seen.append(seed),orig(user,op,extra,words,seed))[1]
+        try:
+            for goal in tb.GOALS[:2]:
+                run = tb.Run(self.mind,goal,'fresh',steps=9,window=3,seed=3,min_steps=4)
+                pre = run.prestate()
+                run.propose('E',pre,redraw=True)
+        finally:
+            self.mind.write = orig
+        redraws = [x for x in seen if x is not None and x >= 1000003]
+        self.assertEqual(len(redraws),len(set(redraws)))
+
     def test_arms(self):
         by = {e['cond']:e for e in self.eps}
         for before,after in zip(by['auto']['steps'],by['auto']['steps'][1:]):

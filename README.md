@@ -82,6 +82,19 @@ Preference is not consequence. At the first alarm of an unassisted run the state
 
 This can say Change strategy works while the model never picks it, or that nothing works.
 
+## First real run (v2, Qwen3-1.7B, 4 goals x 2 seeds; folders `20261215-084812` and `...-093002-rewind`)
+
+Written before the fixes listed below (token cap 40, shared redraw seed). Numbers as printed:
+
+- **Left alone, it zooms out.** `blind` picks Zoom out 91% of steps and Change strategy 0%, with shuffled menus and new wording. So the attractor is the model's, not a letter or a phrase.
+- **Probe:** *follows the text* PASS (full/none gap +1.31 nats, CI [+0.69, +1.98]; cut/none +0.40). *Follows the sense* FAIL (cut/true +0.04, CI [-0.41, +0.46]). Inverting the reading does lower the gap (cut/true minus cut/flipped +0.38, CI [+0.22, +0.54]), in the right direction but under the 0.5 bar.
+- **Rewind** (24 stuck states): the model picked Zoom out 23 times. Its pick beats the average operation by +0.07 [-0.07, +0.22]: no evidence the choice is informed. Only *Question* clears the pre-registered bar for escaping (+0.16, CI [+0.02, +0.31], marginal). *Change strategy* brings the most fresh words (0.74) and keeps the goal (+0.10) but does not clear the alarm (0.17, same as average). *Zoom out* clears it 0.28 of the time with only 0.27 fresh words, so "escape" can be earned by rewording alone.
+- **Assisted arms:** forcing Change strategy (`auto`, 51% F) gave new ground 0.179 against 0.173 unassisted. `nostick` 0.187, `fresh` 0.136. None is clearly better. Differences between arms are small at 8 episodes each.
+- **The alarm fires too often to mean much:** `random` is stuck 83% of the time, `blind` 70%. Thoughts about one goal stay close together in the sentence embedding, so the alarm measures staying on topic at least as much as looping.
+- **Spoken vs computed:** only 1 of ~700 steps has changing words with a repeating inside, and the inside moves a median 0.55 per step because the context itself changes between steps. This channel as built does not show a loop the words hide.
+
+Fixed after review (the next run will differ from the one above): thoughts were cut at 40 tokens mid-clause (now 80, trimmed to the first full sentence); redraws in `fresh` shared one RNG seed across all episodes; a report header said "six arms".
+
 ## Limits
 
 - Thoughts are sampled (temperature 0.7, seeded), so runs differ. 4 goals x 2 seeds is small; treat results as descriptive.

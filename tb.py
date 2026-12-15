@@ -122,7 +122,7 @@ class Mind:
         return {l:hs[l][0,len(ids):].float().mean(0) for l in self.ctx_layers}
 
     @torch.inference_mode()
-    def write(self, user, op, extra='', words=40, seed=None):
+    def write(self, user, op, extra='', words=80, seed=None):
         """One sentence, plus the model's own states while it wrote it (with the goal and window in context)."""
         prompt = self.write_prompt(user,op,extra)
         ids = self.tok.encode(prompt,add_special_tokens=False)
@@ -134,6 +134,7 @@ class Mind:
                                   temperature=0.7,top_p=0.9,pad_token_id=0)
         text = self.tok.decode(out[0,len(ids):].tolist(),skip_special_tokens=True).strip()
         text = text.split('\n')[0].strip() or '...'
+        text = first_sentence(text)
         raw = self.ctx_raw(prompt,text)
         return text,{l:torch.nn.functional.normalize(raw[l]-self.cbase[l],dim=0) for l in raw}
 
@@ -162,6 +163,13 @@ def vestibule(Z, zg, window, cfg=CFG):
     state = 'still' if still else ('circ' if circ >= cfg['circ'] else 'prog')
     return dict(circ=circ,new=new,goal=goal,alarm=bool(state != 'prog' and new < cfg['new']),
                 state=state,travel=travel,disp=disp)
+
+def first_sentence(text):
+    """Keep the first complete sentence; a cut-off tail (no closing punctuation) is dropped if a sentence precedes it."""
+    for i,ch in enumerate(text):
+        if ch in '.!?' and (i+1 == len(text) or text[i+1] == ' '):
+            return text[:i+1]
+    return text
 
 def words(text):
     return {w.strip('.,;:!?"()').lower() for w in text.split() if len(w) > 3}
@@ -238,7 +246,7 @@ class Run:
         rejected = []
         while redraw and len(rejected) < 3 and repeats(thought,[t for _,t in pre['shown']]):
             rejected.append(thought)
-            thought,c = self.m.write(user,op,extra,seed=(seed or 0)+17*(len(rejected)+1000))
+            thought,c = self.m.write(user,op,extra,seed=(self.seed*7919+self.t*101 if seed is None else seed)+17*len(rejected)+1000003)
         return dict(thought=thought,c=c,recalled=recalled,exhausted=ex,window=[i for i,_ in shown],rejected=rejected)
 
     def step(self):
@@ -287,7 +295,7 @@ def summarize(episodes, window=4):
 def report(stats):
     lines = ['new = new ground after warm-up; goal = closeness to the goal; stuck = share of thoughts in the alarm state',
              'escape = share of alarm steps whose thought left the alarm state; F, E = share of steps choosing Change strategy / Zoom out',
-             'ops: the first six arms are unassisted or random; auto, nostick and fresh are assisted controls','',
+             'arms: blind, told, random are unassisted; auto, nostick and fresh are assisted controls','',
              f"{'arm':8} {'eps':>4} {'len':>5} {'new':>6} {'goal':>6} {'stuck':>6} {'escape':>7} {'F':>5} {'E':>5}"]
     for c,v in stats.items():
         lines.append(f"{c:8} {v['episodes']:4d} {v['n']:5.1f} {v['new']:6.3f} {v['goal']:6.3f} {v['stuck']:6.3f} "
