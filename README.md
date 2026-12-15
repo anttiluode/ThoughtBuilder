@@ -171,6 +171,34 @@ Same recorded candidates, no new generation of thoughts. Three intentions (answe
 
 It prints real escape, the share of picks that are questions and the share from the Question operation, next to random. Pre-registered (states are the unit): *intention matters* if discover or investigate beats answer (CI above 0); *thinking matters* if 128 dots or explicit beats immediate (CI above 0); *recognition* if any condition beats random (CI above 0). With 12 conditions the best one is chosen after the fact, so it is reported as an upper bound. Internal movement during the dots is not measured here. If the picks are all questions and the escape rises, it still needs a human ranking before it counts as better thinking.
 
+## Imagine 2 result (`runs/20261215-110059-rewind/imagine2.txt`)
+
+All 12 conditions (3 intentions x 4 amounts of thinking, six rotations each, so position bias is gone) land between 0.21 and 0.25 real escape; random is 0.25. **No condition beats random** (best: discover + explicit, -0.00 [-0.05, +0.04], chosen after the fact). Neither the dots (32 or 128) nor explicit reasoning gives a reliable gain.
+
+The intention does change what it prefers, a lot:
+
+- Picks that differ from answer/immediate: 5-15 for the Answer variants, 17-24 for Investigate, 27-36 for Discover (of 72).
+- Probability mass on candidates that end in a question: 2.2% (answer) -> 7-10% (investigate) -> 21-24% (discover, except 14% with 128 dots). About elevenfold, same candidates, same history; only the instruction changed. Random is 32%.
+- Thinking in dots does not move it monotonically (discover: 20.9%, 23.5%, 13.8%, 23.7%).
+
+But the score does not move with it: in **68 of 72 sets the escape verdict of the pick is identical in all 12 conditions**. Picks change, the measure does not. Only 39 of 72 sets contain any escaping candidate at all. Two things follow:
+
+1. The vestibule-based escape score is saturated: it cannot see most of the differences between candidates. It is the weak instrument again, not evidence about the model.
+2. Escapes and questions are entangled. Question-ending candidates escape 33% of the time, others 22%. In the clouds and cities goals every available escape is a question (2 of 2 sets, 12 of 12), in the river-delta goal almost none are (1 of 12). The earlier "subject differences" mostly reflect which kinds of candidates each goal happened to produce.
+- **Caution on discover:** its prompt tells the model that a question may be more valuable than an answer. That measures how well it follows an instruction, not curiosity.
+- The explicit reasoning text and the hidden states during the dots were not saved, so what happened during the "thinking" is unknown.
+- Reading the three extra escapes between answer/immediate and discover/explicit: one is a reworded question about the same idea, one ("role of forgetting in knowledge consolidation and cognitive flexibility") opens a direction, one is a "GENERAL PRINCIPLE:" header line that the instrument counts and a person would not.
+
+Status: frame (intention) is steerable; judgment is not demonstrated; the instrument cannot tell them apart.
+
+## Signal Atlas (`construct.py`, added by ChatGPT): what it is and is not
+
+Seven relays hide AND / OR / XOR rules over four signals. Software offers six probes, software eliminates the rules that contradict the evidence, software scores 42 held-out predictions. Qwen's only jobs are to pick a letter among the offered probes and a letter among the surviving rules. It writes no thoughts, uses none of the operations, has no window and no vestibule. It is a good-looking puzzle, but not a test of anything in this repository.
+
+The recorded run (`runs/20261215-160810-construction`, seed 42, one seed): Qwen mean correct over budget 25.0 of 42, random 30.4, software-split 27.8. Qwen chose the most informative probe 5 of 32 times where chance is 9.7, picked menu position B 15 of 32 times, and its forecast was right 14 of 32 times. All three policies end at 42/42 with 7/7 rules identified, because the software does the elimination. A single seed, so no ranking; but nothing here shows Qwen reasoning. Prior concern in CONSTRUCTION.md ("eventual success isn't evidence of model reasoning") is correct.
+
+What a real version would need: the model writes its own hypotheses and predictions in words; the operations (Question, Change strategy, Compare) change what it does next; software only checks predictions against a hidden world. Then "progress" is prediction on unseen cases, and the vestibule can be calibrated against that instead of against itself.
+
 ### What to do next (not done)
 
 - Strip the artifact headers and "OPERATION CHOSEN" lines before embedding, and re-measure (cheap, uses existing traces).
