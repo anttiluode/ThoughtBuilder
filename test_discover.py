@@ -80,6 +80,14 @@ class Tests(unittest.TestCase):
         self.assertTrue(tests and all(s['valid'] for s in tests))
         self.assertEqual(max(s['n_obs'] for s in ep2['steps']),len(tests))
 
+    def test_formula_reply_starts_in_the_formula_slot(self):
+        ep = discover.Episode(self.mind,1,'random',0,steps=2,window=3)
+        for op in 'RS':
+            text = ep.write(op,None)
+            self.assertTrue(text.startswith('f(a,b) ='))
+            self.assertNotIn('\n',text)
+        self.assertEqual(discover.extract_formula('f(a,b) = a*b'),'a*b')
+
     def test_prediction_is_recorded_next_to_the_observation(self):
         ep = discover.Episode(self.mind,1,'random',0,steps=2,window=3)
         ep.formula,ep.fn = 'a+b',discover.formula_fn('a+b')

@@ -226,6 +226,8 @@ Fixed after the first look at a run: `cycle` could never write a formula (it tes
 
 Fixed: **Test is now a motor channel.** Qwen picks a, then b, as the highest-probability allowed digit (no text to parse). The software only removes pairs already seen or reserved. The whole reply is kept (not just line 1) when searching for a formula. Each observation line now also shows what the current formula had predicted for that pair, the plain mismatch and nothing more elaborate. Tests check every Test step now produces an observation and never a reserved or repeated pair.
 
+Third run (`...-170313-discover`): Test now works (78 of 78 valid, up to 7 observations), but Revise failed the same way Test had: 12 usable formulas of 151 tries. Qwen began "Let's analyze the observations..." and spent its tokens before writing any formula. Qwen's operation shares: Reflect 47%, Test 22%, Revise 22%, Start over 9%. Final accuracy (6 rules x 1 seed): qwen 0.13, told 0.06, random 0.07, cycle 0.13, no difference with CIs above 0 except cycle over random (+0.07 [+0.03, +0.13]), and the "alarm is followed by less progress" line (-0.14) still rests mostly on sentences that never reached a formula. Not usable yet. Fix: the formula reply is now started for Qwen ("f(a,b) =") and ends at the first line break, so it composes only the formula. Same lesson three times: whatever must be machine-readable gets a constrained channel.
+
 Limits: 12 rules is small and 3 of them are easy for any model that guesses; invalid outputs (no parseable pair or formula, a repeated or unavailable pair) waste the step and are counted; the vestibule embeds short strings like "a=3, b=4", where it has little to read. Only the tiny-model tests have run.
 
 ### What to do next (not done)

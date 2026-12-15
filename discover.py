@@ -212,15 +212,21 @@ class Episode:
                 extra = 'Your current formula is wrong for: '+'; '.join(
                     f'a={a}, b={b} gives {self.fn(a,b) if self.fn else "nothing"} but the answer is {y}' for (a,b),y in bad[:4])
         user = self.context(readout,extra)+f'\n\nOPERATION CHOSEN: {OPS[op][0]}. {OPS[op][1]}'
-        prompt = self.m.chat(user)
+        # Formula channel: the reply is started for it ("f(a,b) =") and ends at the first line break, so Qwen
+        # composes only the formula. Free-running, it wrote "Let's analyze the observations..." for 48 tokens
+        # and ran out before any formula (12 usable of 151 Revise tries).
+        lead = 'f(a,b) =' if op in 'RS' else ''
+        prompt = self.m.chat(user,lead)
         ids = self.m.tok.encode(prompt,add_special_tokens=False)
         torch.manual_seed(hash((self.rule,self.arm,self.seed,self.t)) % (2**31))
         x = torch.tensor([ids],device=self.m.model.device)
         with torch.inference_mode():
-            out = self.m.model.generate(x,attention_mask=torch.ones_like(x),max_new_tokens=48,do_sample=True,
+            out = self.m.model.generate(x,attention_mask=torch.ones_like(x),max_new_tokens=32 if lead else 48,do_sample=True,
                                         temperature=0.7,top_p=0.9,pad_token_id=0)
-        text = self.m.tok.decode(out[0,len(ids):].tolist(),skip_special_tokens=True).strip()
-        return text or '...'      # the whole reply is kept: formulas are searched for in every line, not just the first
+        text = self.m.tok.decode(out[0,len(ids):].tolist(),skip_special_tokens=True)
+        if lead:
+            return (lead+' '+text.split('\n')[0].strip()).strip()
+        return text.strip() or '...'
 
     def step(self):
         pre_vest = self.vest()
