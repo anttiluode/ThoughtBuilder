@@ -195,9 +195,32 @@ Status: frame (intention) is steerable; judgment is not demonstrated; the instru
 
 Seven relays hide AND / OR / XOR rules over four signals. Software offers six probes, software eliminates the rules that contradict the evidence, software scores 42 held-out predictions. Qwen's only jobs are to pick a letter among the offered probes and a letter among the surviving rules. It writes no thoughts, uses none of the operations, has no window and no vestibule. It is a good-looking puzzle, but not a test of anything in this repository.
 
-The recorded run (`runs/20261215-160810-construction`, seed 42, one seed): Qwen mean correct over budget 25.0 of 42, random 30.4, software-split 27.8. Qwen chose the most informative probe 5 of 32 times where chance is 9.7, picked menu position B 15 of 32 times, and its forecast was right 14 of 32 times. All three policies end at 42/42 with 7/7 rules identified, because the software does the elimination. A single seed, so no ranking; but nothing here shows Qwen reasoning. Prior concern in CONSTRUCTION.md ("eventual success isn't evidence of model reasoning") is correct.
+The recorded run (`runs/20261215-160810-construction`, seed 42, one seed): Qwen mean correct over budget 25.0 of 42, random 30.4, software-split 27.8. Qwen chose the most informative probe 5 of 32 times where chance is 9.7, picked menu position B 15 of 32 times, and its forecast was right 14 of 32 times. All three policies end at 42/42 with 7/7 rules identified, because the software does the elimination. A single seed, so no ranking; but nothing here shows Qwen reasoning. The concern in CONSTRUCTION.md ("eventual success isn't evidence of model reasoning") is correct.
 
 What a real version would need: the model writes its own hypotheses and predictions in words; the operations (Question, Change strategy, Compare) change what it does next; software only checks predictions against a hidden world. Then "progress" is prediction on unseen cases, and the vestibule can be calibrated against that instead of against itself.
+
+## Discover (`discover.py`): thought operations with an outside measure
+
+Signal Atlas let the software do the thinking. Here Qwen writes everything that matters and the software only checks.
+
+A hidden function f(a,b) returns an integer (digits 0-9; 12 rules from `a+2*b` and `abs(a-b)` to `(a*b)%7` and `abs(a-2*b)`). Operations, chosen by Qwen from a shuffled menu or assigned by an arm:
+
+| operation | what Qwen writes | what the software does |
+|---|---|---|
+| Test | the pair (a,b) it wants to try | reveals f for that pair |
+| Revise | a new formula, shown the observations its current one gets wrong | stores it |
+| Start over | a different kind of formula | stores it |
+| Reflect | a sentence about the observations | nothing (the Zoom out of this world) |
+
+Formulas are parsed safely (arithmetic only). **Progress = the share of 20 reserved pairs, which cannot be tested, that Qwen's current formula gets exactly right.** The software never proposes, eliminates or ranks hypotheses. Arms: `qwen` (chooses operations), `told` (also sees the vestibule line), `random` (operations at random), `cycle` (software rule: Revise if the formula contradicts an observation, else Test; assisted). The vestibule embeds each thing Qwen writes and its alarm is checked against the accuracy curve.
+
+    python -m unittest -v
+    python3.13 -u discover.py                  # 12 rules x 2 seeds x 4 arms x 16 steps
+    python3.13 -u discover.py --rules 6 --seeds 1     # smaller first look
+
+Pre-registered (paired by rule and seed, bootstrap over episodes): Qwen's operation choice is useful if its mean accuracy beats random with CI above 0; telling it the vestibule helps if told beats qwen; the vestibule is **calibrated** if P(accuracy rises within 3 steps) is lower at alarm steps than at calm steps with the CI of the difference below 0. If alarms are not followed by less progress, they never measured stuckness. `report.txt` also prints how accurate step-1 formulas are, as the chance level.
+
+Limits: 12 rules is small and 3 of them are easy for any model that guesses; invalid outputs (no parseable pair or formula, a repeated or unavailable pair) waste the step and are counted; the vestibule embeds short strings like "a=3, b=4", where it has little to read. Only the tiny-model tests have run.
 
 ### What to do next (not done)
 

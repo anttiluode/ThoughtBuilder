@@ -1,0 +1,82 @@
+import json, tempfile, unittest
+from pathlib import Path
+import torch
+from transformers import Qwen3Config, Qwen3ForCausalLM
+import tb, discover
+from test_tb import TinyTok
+
+class Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        torch.manual_seed(3); torch.set_num_threads(2)
+        model = Qwen3ForCausalLM(Qwen3Config(vocab_size=256,hidden_size=32,intermediate_size=48,num_hidden_layers=3,
+            num_attention_heads=4,num_key_value_heads=2,head_dim=8,max_position_embeddings=4096)).eval().requires_grad_(False)
+        cls.mind = tb.Mind(model,TinyTok())
+
+    def test_formula_parser_is_safe(self):
+        f = discover.formula_fn('a*a+b*b')
+        self.assertEqual(f(3,4),25)
+        self.assertEqual(discover.formula_fn('max(a,b)+2*min(a,b)')(3,5),11)
+        self.assertEqual(discover.formula_fn('(a+b)%5')(4,3),2)
+        self.assertIsNone(discover.formula_fn('(a+b)//0')(1,1))
+        for bad in ('__import__("os").system("x")','open("f")','a.real','a if b else 1','lambda: 1','a**9','a/b','[1]','"x"','a;b','abs(a=1)','1'*70,'', 'c+1'):
+            self.assertIsNone(discover.formula_fn(bad),bad)
+        self.assertEqual(discover.extract_formula('f(a,b) = a*b+1.'),'a*b+1')
+        self.assertEqual(discover.extract_formula('**f(a, b) = 2*a**'),'2*a**')
+        self.assertEqual(discover.extract_pair('a=3, b=7'),(3,7))
+        self.assertIsNone(discover.extract_pair('try some numbers'))
+
+    def test_world_and_accuracy(self):
+        for i,r in enumerate(discover.RULES):
+            t,res = discover.make_world(i,0)
+            self.assertEqual(len(set(res)),20)
+            self.assertEqual(discover.accuracy(discover.formula_fn(r),t,res),1.0)
+            self.assertEqual(discover.accuracy(None,t,res),0.0)
+        t,res = discover.make_world(1,0)
+        self.assertLess(discover.accuracy(discover.formula_fn('a+b'),t,res),0.5)
+        self.assertEqual(discover.make_world(3,1)[1],discover.make_world(3,1)[1])
+        self.assertNotEqual(discover.make_world(3,1)[1],discover.make_world(3,2)[1])
+
+    def test_episode_arms_and_leaks(self):
+        eps = [discover.Episode(self.mind,1,arm,0,steps=6,window=3).run() for arm in ('qwen','told','random','cycle')]
+        for e in eps:
+            self.assertEqual(len(e['steps']),6)
+            for s in e['steps']:
+                self.assertIn(s['op'],discover.ORDER)
+                self.assertTrue(0.0 <= s['acc'] <= 1.0)
+        ep = discover.Episode(self.mind,0,'qwen',0,steps=3,window=3)
+        ep.step()
+        self.assertNotIn(discover.RULES[0],ep.context())                 # the hidden rule never reaches a prompt
+        for pair in ep.reserved:
+            self.assertNotIn(pair,ep.obs)                                 # reserved pairs cannot be learned
+        cyc = eps[3]
+        for before,after in zip(cyc['steps'],cyc['steps'][1:]):
+            wrong = before['formula'] is not None and before['wrong']
+            self.assertEqual(after['op'],'R' if wrong else 'T')
+        self.assertEqual(sorted(eps[0]['steps'][0]['layout']),sorted(discover.ORDER))
+        self.assertNotEqual(ep.layout(1),ep.layout(2))
+
+    def test_scripted_solver_reaches_full_accuracy(self):
+        """Plumbing check with no model: feed the right formula through the same path."""
+        ep = discover.Episode(self.mind,4,'random',0,steps=1)
+        ep.formula,ep.fn = 'abs(a-b)',discover.formula_fn('abs(a-b)')
+        self.assertEqual(discover.accuracy(ep.fn,ep.truth,ep.reserved),1.0)
+        ep.obs[(1,2)] = ep.truth(1,2)
+        self.assertEqual(discover.mismatches(ep.fn,ep.obs),[])
+        ep.fn = discover.formula_fn('a+b')
+        self.assertEqual(len(discover.mismatches(ep.fn,{(1,5):6,(2,2):0})),1)
+
+    def test_report_calibration_and_view(self):
+        eps = [discover.Episode(self.mind,r,arm,s,steps=6,window=3).run()
+               for r in (0,1) for s in (0,1) for arm in ('qwen','told','random','cycle')]
+        text = discover.report(eps)
+        self.assertIn('calibration',text); self.assertIn('qwen',text)
+        fake = [dict(steps=[dict(acc=x,vest=dict(alarm=al)) for x,al in zip(accs,alms)])
+                for accs,alms in (([0,0,0,0,0,0,0],[1,1,1,0,0,0,0]),([0,0,.5,.5,1,1,1],[0,0,0,1,0,0,0]),([0,.5,.5,.5,.5,.5,.5],[1,0,1,0,0,0,0]))]
+        self.assertIn('calibration',discover.calibration(fake))
+        with tempfile.TemporaryDirectory() as d:
+            discover.write_view(eps,Path(d)/'v.html')
+            self.assertIn('Discover',(Path(d)/'v.html').read_text())
+
+if __name__=='__main__':
+    unittest.main()
