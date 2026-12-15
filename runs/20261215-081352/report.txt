@@ -1,0 +1,9 @@
+new ground (higher = fewer repeats) | goal = closeness to the goal, kept high = intention preserved
+alarms = steps that began with the loop alarm on | left = share of those where it then zoomed out or changed strategy
+stuck = thoughts that ended in the alarm state (lower = less time going round in circles)
+
+condition    new   goal  alarms   left  stuck  leave%
+blind     0.754  0.632    1.75   0.85   2.12    0.44
+told      0.587  0.610    3.75   0.92   3.88    0.63
+auto      0.754  0.640    2.62   0.81   2.88    0.44
+random    0.328  0.616   11.12   0.15  12.12    0.16
