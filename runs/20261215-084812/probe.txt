@@ -1,0 +1,18 @@
+gap = mean log P(op) at alarm steps minus calm steps, paired within episodes (nats); 95% CI over episodes
+
+Change strategy (F)  full/none    gap +1.307  [+0.694, +1.977]  episodes 16
+Change strategy (F)  full/true    gap +1.069  [+0.476, +1.679]  episodes 16
+Change strategy (F)  full/flipped gap +0.854  [+0.319, +1.429]  episodes 16
+Change strategy (F)  cut /none    gap +0.395  [-0.056, +0.827]  episodes 16
+Change strategy (F)  cut /true    gap +0.037  [-0.412, +0.456]  episodes 16
+Change strategy (F)  cut /flipped gap -0.344  [-0.772, +0.053]  episodes 16
+
+Zoom out (E)         full/none    gap -0.266  [-0.514, -0.013]  episodes 16
+Zoom out (E)         full/true    gap +0.032  [-0.276, +0.378]  episodes 16
+Zoom out (E)         full/flipped gap +0.036  [-0.207, +0.287]  episodes 16
+Zoom out (E)         cut /none    gap -0.028  [-0.208, +0.092]  episodes 16
+Zoom out (E)         cut /true    gap -0.046  [-0.279, +0.119]  episodes 16
+Zoom out (E)         cut /flipped gap -0.036  [-0.297, +0.130]  episodes 16
+
+follows the text  : PASS   (full/none +1.307 [+0.694, +1.977], cut/none +0.395)
+follows the sense : FAIL   (cut/true +0.037 [-0.412, +0.456], cut/true - cut/flipped +0.381 [+0.217, +0.537])

@@ -1,0 +1,27 @@
+{
+  "model": "Qwen/Qwen3-1.7B",
+  "device": "cuda",
+  "steps": 16,
+  "min_steps": 8,
+  "window": 4,
+  "goals": 4,
+  "seeds": 2,
+  "wording": "b",
+  "fixed_menu": false,
+  "conds": [
+    "blind",
+    "told",
+    "random",
+    "auto",
+    "nostick",
+    "fresh"
+  ],
+  "cfg": {
+    "span": 5,
+    "circ": 0.45,
+    "new": 0.35,
+    "still": 0.25
+  },
+  "torch": "2.7.1+cu118",
+  "transformers": "4.57.6"
+}
