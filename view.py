@@ -42,7 +42,7 @@ E.forEach((e,i)=>{const o=document.createElement('option');o.value=i;o.textConte
 function fit(c){const r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*r;c.height=h*r;const x=c.getContext('2d');x.setTransform(r,0,0,r,0,0);return [x,w,h]}
 function draw(){const e=E[cur],S=e.steps;$('goal').textContent=e.goal;$('sl').max=S.length-1;$('sl').value=t;
 const s=S[t];$('c').textContent=s.vest.circ.toFixed(2);$('n').textContent=s.vest.new.toFixed(2);$('g').textContent=s.vest.goal.toFixed(2);
-$('al').innerHTML=s.vest.alarm?'<span class="alarm">loop alarm</span>':'';
+$('al').innerHTML=(s.vest.state?'<span>'+({still:'standing still',circ:'circling',prog:'progressing'}[s.vest.state])+'</span> ':'')+(s.vest.alarm?'<span class="alarm">loop alarm</span>':'');
 let [x,w,h]=fit($('path'));x.clearRect(0,0,w,h);const P=e.xy,xs=P.map(p=>p[0]),ys=P.map(p=>p[1]);
 const lo=a=>Math.min(...a),hi=a=>Math.max(...a),px=v=>20+(v-lo(xs))/(hi(xs)-lo(xs)+1e-9)*(w-40),py=v=>20+(v-lo(ys))/(hi(ys)-lo(ys)+1e-9)*(h-40);
 x.lineWidth=1.5;for(let i=1;i<=t;i++){x.strokeStyle=css(S[i].op=='F'?'--g':'--a');x.globalAlpha=.25+.75*i/t;x.beginPath();x.moveTo(px(xs[i-1]),py(ys[i-1]));x.lineTo(px(xs[i]),py(ys[i]));x.stroke()}

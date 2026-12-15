@@ -2,7 +2,7 @@ import json, tempfile, unittest
 from pathlib import Path
 import torch
 from transformers import Qwen3Config, Qwen3ForCausalLM
-import tb, probe
+import tb, probe, rewind
 from view import write_view
 
 class TinyTok:
@@ -14,72 +14,131 @@ class TinyTok:
     def apply_chat_template(self, turns, **kw): return '<u>'+turns[0]['content']+'</u><a>'
 
 class Tests(unittest.TestCase):
-    def setUp(self):
+    @classmethod
+    def setUpClass(cls):
         torch.manual_seed(2); torch.set_num_threads(2)
-        self.model = Qwen3ForCausalLM(Qwen3Config(vocab_size=256,hidden_size=32,intermediate_size=48,
+        cls.model = Qwen3ForCausalLM(Qwen3Config(vocab_size=256,hidden_size=32,intermediate_size=48,
             num_hidden_layers=3,num_attention_heads=4,num_key_value_heads=2,head_dim=8,
             max_position_embeddings=4096)).eval().requires_grad_(False)
-        self.mind = tb.Mind(self.model,TinyTok())
+        cls.mind = tb.Mind(cls.model,TinyTok())
+        cls.eps = []
+        for cond in ('blind','told','auto','random','nostick','fresh'):
+            cls.eps.append(tb.episode(cls.mind,tb.GOALS[0],cond,steps=9,window=3,min_steps=4))
 
-    def test_vestibule_circulation(self):
-        e = torch.eye(4)
-        goal = e[0]
-        line = [e[0],e[1],e[2],e[3],e[2]]                # keeps travelling, ends partly back
-        self.assertGreater(tb.vestibule(line,goal,2,dict(tb.CFG,span=5))['circ'],0.2)
-        loop = [e[0],e[1],e[0],e[1],e[0]]                # round and round
-        v = tb.vestibule(loop,goal,2,dict(tb.CFG,span=5))
-        self.assertAlmostEqual(v['circ'],1.0,places=4)
-        self.assertAlmostEqual(v['new'],0.0,places=4)
-        self.assertTrue(v['alarm'])
-        straight = [e[0],e[1],e[2],e[3],torch.nn.functional.normalize(torch.ones(4),dim=0)]
-        self.assertFalse(tb.vestibule(straight,goal,2,tb.CFG)['alarm'])
+    def test_vestibule_states(self):
+        e = torch.eye(4); goal = e[0]
+        cfg = dict(tb.CFG,span=5)
+        still = tb.vestibule([e[0]]*5,goal,2,cfg)
+        self.assertEqual(still['state'],'still'); self.assertEqual(still['circ'],0.0)
+        self.assertTrue(still['alarm'])                                  # identical repeats are stillness, and stuck
+        loop = tb.vestibule([e[0],e[1],e[0],e[1],e[0]],goal,2,cfg)
+        self.assertEqual(loop['state'],'circ'); self.assertAlmostEqual(loop['circ'],1.0,places=4); self.assertTrue(loop['alarm'])
+        e5 = torch.eye(5)
+        v = tb.vestibule([e5[0]*(0.1*i) + e5[1] for i in range(5)],e5[0],2,cfg)   # a straight walk
+        self.assertEqual(v['state'],'prog'); self.assertFalse(v['alarm'])
+        flipped = tb.readout_line(loop,flipped=True)
+        self.assertIn('progressing',flipped)
+        self.assertIn('circling',tb.readout_line(loop))
+
+    def test_menu_letters_follow_layout(self):
+        layout = ['G','F','E','D','C','B','A']
+        text = tb.menu(layout)
+        self.assertTrue(text.startswith('A Conclude'))
+        self.assertIn('G Continue',text)
+        p = self.mind.op_probs('x',layout)
+        self.assertEqual(set(p),set(tb.OPS)); self.assertAlmostEqual(sum(p.values()),1.0,places=4)
+        # the same op gets the same probability only if the letter assignment is the same: keyed by op, not letter
+        run = tb.Run(self.mind,'g','blind',steps=9,window=3,seed=5)
+        self.assertNotEqual(run.layout(1),run.layout(2))
+        self.assertEqual(tb.Run(self.mind,'g','blind',seed=5).layout(3),run.layout(3))
+        self.assertEqual(tb.Run(self.mind,'g','blind',seed=5,fixed_menu=True).layout(2),list(tb.OPS))
+
+    def test_min_steps_blocks_conclude_everywhere(self):
+        for e in self.eps:
+            for s in e['steps'][1:]:
+                if s['t'] < 4:
+                    self.assertNotEqual(s['op'],'G',e['cond'])
+            self.assertEqual(e['steps'][-1]['op'],'G')
+            self.assertGreaterEqual(len(e['steps'])-1,4)
+
+    def test_arms(self):
+        by = {e['cond']:e for e in self.eps}
+        for before,after in zip(by['auto']['steps'],by['auto']['steps'][1:]):
+            if before['vest']['alarm'] and after['op'] != 'G':
+                self.assertEqual(after['op'],'F')
+        ops = [s['op'] for s in by['nostick']['steps'][1:]]
+        for a,b in zip(ops,ops[1:]):
+            self.assertNotEqual(a,b)
+        for s in by['fresh']['steps'][1:]:
+            self.assertIn('rejected',s)
+            self.assertLessEqual(len(s['rejected']),3)
+
+    def test_context_states_are_scalars_per_layer(self):
+        s = self.eps[0]['steps'][2]
+        self.assertTrue(s['ctx_move'] and set(s['ctx_move']) == set(s['ctx_new']))
+        self.assertTrue(all(isinstance(v,float) for v in s['ctx_move'].values()))
+        self.assertIsInstance(s['said_move'],float)
+        json.dumps(self.eps)                                              # nothing tensor-valued leaks into the trace
+        self.assertIn('block',tb.ctx_table(json.loads(json.dumps(self.eps))))
+
+    def test_prestate_excludes_the_choice(self):
+        run = tb.Run(self.mind,tb.GOALS[1],'blind',steps=9,window=3,seed=1,min_steps=4)
+        run.step(); run.step()
+        pre = run.prestate()
+        n = len(run.thoughts)
+        self.assertEqual([i for i,_ in pre['shown']],list(range(n-3,n)))
+        before = (list(run.thoughts),run.t,list(run.exhausted))
+        run.propose('F',pre); run.propose('D',pre)                        # proposals change nothing
+        self.assertEqual(before,(list(run.thoughts),run.t,list(run.exhausted)))
+        run.step()
+        stored = run.log[-1]['pre']
+        self.assertEqual([i for i,_ in stored['shown']],[i for i,_ in pre['shown']])
+        self.assertNotIn(run.thoughts[-1],[t for _,t in stored['shown']])
 
     def test_window_drops_old_text_but_keeps_goal(self):
-        ep = tb.episode(self.mind,'GOALTEXT','blind',steps=8,window=3)
-        for s in ep['steps'][1:]:
-            self.assertLessEqual(len([i for i in s['window'] if i!=s.get('recalled')]),3)
-        users = tb.context('GOALTEXT',[(5,'x')],[], None)
-        self.assertIn('GOALTEXT',users)
+        self.assertIn('GOALTEXT',tb.context('GOALTEXT',[(5,'x')],[],None))
+        for s in self.eps[0]['steps'][1:]:
+            self.assertLessEqual(len([i for i in s['window'] if i != s['recalled']]),3)
 
-    def test_conditions_and_summary(self):
-        self.episodes()
-
-    def episodes(self):
-        eps = []
-        for cond in ('blind','told','auto','random'):
-            e = tb.episode(self.mind,tb.GOALS[0],cond,steps=7,window=3)
-            e['seed'] = 0
-            eps.append(e)
-            self.assertEqual(e['steps'][-1]['op'],'G')
-            self.assertEqual(len(e['xy']),len(e['steps']))
-        auto = eps[2]
-        for before,after in zip(auto['steps'],auto['steps'][1:]):
-            if before['vest']['alarm'] and after['op']!='G':
-                self.assertEqual(after['op'],'F')
-        stats = tb.summarize(eps)
-        self.assertEqual(set(stats),{'blind','told','auto','random'})
-        self.assertIn('condition',tb.report(stats))
+    def test_summary_and_view(self):
+        stats = tb.summarize(self.eps,window=3)
+        self.assertEqual(set(stats),{e['cond'] for e in self.eps})
+        self.assertIn('escape',tb.report(stats))
         with tempfile.TemporaryDirectory() as d:
-            write_view(eps,Path(d)/'v.html')
-            html = (Path(d)/'v.html').read_text()
-            self.assertIn(tb.GOALS[0],html)
-        return eps
+            write_view(self.eps,Path(d)/'v.html')
+            self.assertIn(tb.GOALS[0],(Path(d)/'v.html').read_text())
 
-    def test_probe(self):
-        eps = self.episodes()
-        rows = probe.run(self.mind,eps)
-        self.assertTrue(rows)
-        for r in rows:
-            for h,rd in probe.variants():
-                self.assertTrue(0<=r[f'{h}/{rd}']<=1)
-        # the rebuilt full/true prompt must equal what the model saw (same vestibule line)
-        e = next(e for e in eps if e['cond']=='told')
-        s = e['steps'][1]
-        seen = tb.context(e['goal'],list(zip(s['window'],s['shown_before'])),s['exhausted'],
-                          tb.readout_line(s['vest_before']['circ'],s['vest_before']['new'],tb.CFG))
-        self.assertEqual(probe.rebuild(e['goal'],s,'full','true'),seen)
-        text = probe.table(rows)
-        self.assertIn('follows the sense',text)
+    def test_probe_rebuild_equals_prompt_used(self):
+        e = next(e for e in self.eps if e['cond'] == 'told')
+        for s in e['steps'][1:]:
+            pre = s['pre']
+            seen = tb.context(e['goal'],[tuple(x) for x in pre['shown']],pre['exhausted'],tb.readout_line(pre['vest']))
+            self.assertEqual(probe.rebuild(e['goal'],s,'full','true'),seen)
+            self.assertNotEqual(probe.rebuild(e['goal'],s,'full','flipped'),seen)
+        rows = probe.run(self.mind,[e],layouts=2)
+        self.assertEqual(len(rows),len(e['steps'])-1)
+        self.assertIn('follows the sense',probe.table(rows))
+
+    def test_probe_pairing_and_ci(self):
+        rows = [dict(ep=i//4,alarm=i%2==0,**{k:(1.0 if i%2==0 else 0.0) for k in ('full/none','cut/none','cut/true','cut/flipped')})
+                for i in range(12)]
+        m,lo,hi,n = probe.paired(rows,'full/none')
+        self.assertEqual(n,3); self.assertAlmostEqual(m,1.0); self.assertGreater(lo,0.9)
+        lone = rows+[dict(ep=9,alarm=True,**{k:5.0 for k in ('full/none',)})]   # no calm step: not paired, ignored
+        self.assertEqual(probe.paired(lone,'full/none')[3],3)
+
+    def test_rewind(self):
+        run = tb.Run(self.mind,tb.GOALS[2],'blind',steps=9,window=3,seed=2,min_steps=4)
+        run.step(); run.step()
+        before = (len(run.thoughts),run.t)
+        b = rewind.branch(run,k=2)
+        self.assertEqual(before,(len(run.thoughts),run.t))
+        self.assertEqual(set(b['ops']),set('ABCDEF'))
+        self.assertTrue(all(len(v) == 2 for v in b['ops'].values()))
+        self.assertIn(b['pick'],'ABCDEF')
+        text = rewind.table([b,b])
+        self.assertIn('model\'s pick',text)
+        self.assertIn('no stuck states',rewind.table([]))
 
 if __name__=='__main__':
     unittest.main()

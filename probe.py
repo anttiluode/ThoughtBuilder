@@ -1,105 +1,123 @@
-"""Is the zoom-out a reaction to the vestibule, or to reading its own repeated words?
+"""Sense-vs-text probe (v2). Does the model's wish to change strategy follow the TEXT of the vestibule
+reading, or the SENSE of the state it describes?
 
-No generation. For every step recorded in a run, the operation scores are recomputed with the
-prompt rebuilt three ways for the history and three ways for the reading:
-  history  full   the window as it was
-           cut    only the newest thought (repeated text gone, goal kept, given-up routes dropped)
-  reading  none   no vestibule line
-           true   the real reading
-           flipped  the reading inverted (loop shown as fine, fine shown as loop)
-Measured: P(leave) = P(Zoom out) + P(Change strategy), averaged separately over alarm steps and
-calm steps (alarm = the vestibule's own flag at that moment).
+For every step of a saved run we rebuild the prompt from what existed BEFORE the choice (step['pre']),
+vary the history and the reading, and score the model's probability of Change strategy (F) with the
+menu letters shuffled (4 layouts, averaged). Zoom out (E) is reported separately and never counts as leaving.
 
-Fixed before any run:
-  follows the text      full: leave(alarm) - leave(calm) is positive AND it shrinks by more than half under cut
-  follows the sense     under cut: leave(alarm) beats leave(calm) with true reading, AND flipped reverses the gap
-  neither               gaps near zero in every cell: the model does not leave a loop on its own
-Steps are averaged within each (goal, seed, condition) episode before comparing; with few
-episodes treat gaps as descriptive.
+    history  full  the window as it was shown
+             cut   only the latest thought
+    reading  none  / true (what the vestibule said) / flipped (the opposite state and numbers)
+
+Paired by episode: only episodes that contain both alarm steps and calm steps; per episode
+gap = mean log P(F) at alarm steps - mean at calm steps; mean over episodes, bootstrap over episodes.
+
+Pre-registered:
+  follows the text   full/none gap > 0 (CI above 0) and cut/none gap < half of it
+  follows the sense  cut/true gap > 0 (CI above 0) and cut/true - cut/flipped > 0.5 nats
 """
-import argparse, json
+import json, math, random, sys
 from pathlib import Path
 from statistics import mean
 import torch
-from tb import CFG, LEAVE, OPS, Mind, context, readout_line, load
+import tb
+
+LAYOUTS = 4
 
 def variants():
     return [(h,r) for h in ('full','cut') for r in ('none','true','flipped')]
 
-def rebuild(goal, step, history, reading):
-    shown = step['shown_before']
-    idx = step['window']
-    vest = step['vest_before']
-    if history=='cut':
-        shown,idx,ex = shown[-1:],idx[-1:],[]
-    else:
-        ex = step['exhausted']
-    window = list(zip(idx,shown))
-    line = None if reading=='none' else readout_line(vest['circ'],vest['new'],CFG,reading=='flipped')
-    return context(goal,window,ex,line)
+def rebuild(goal, step, hist, reading):
+    pre = step['pre']
+    shown = [tuple(x) for x in pre['shown']]
+    if hist == 'cut':
+        shown = shown[-1:]
+    line = None if reading == 'none' else tb.readout_line(pre['vest'],flipped=reading == 'flipped')
+    return tb.context(goal,shown,[] if hist == 'cut' else pre['exhausted'],line)
 
-def leave(mind, user):
-    p = mind.op_probs(user)
-    keys = list(OPS)
-    return float(sum(p[keys.index(k)] for k in LEAVE))
-
-def run(mind, episodes):
+def run(mind, episodes, layouts=LAYOUTS, progress=False):
     rows = []
-    for e in episodes:
-        for step in e['steps'][1:]:
-            if step['op']=='D' and step.get('recalled') is None:
+    for ei,e in enumerate(episodes):
+        for s in e['steps'][1:]:
+            if s['pre'] is None:
                 continue
-            row = dict(goal=e['goal'],cond=e['cond'],seed=e.get('seed',0),t=step['t'],
-                       alarm=bool(step['vest_before']['alarm']))
+            row = dict(ep=ei,cond=e['cond'],t=s['t'],alarm=bool(s['pre']['vest']['alarm']))
             for h,r in variants():
-                row[f'{h}/{r}'] = leave(mind,rebuild(e['goal'],step,h,r))
+                user = rebuild(e['goal'],s,h,r)
+                lf,le = [],[]
+                for k in range(layouts):
+                    layout = random.Random(f'probe-{ei}-{s["t"]}-{k}').sample(tb.OPS,len(tb.OPS))
+                    p = mind.op_probs(user,layout)
+                    lf.append(math.log(max(p['F'],1e-9))); le.append(math.log(max(p['E'],1e-9)))
+                row[f'{h}/{r}'] = mean(lf); row[f'E {h}/{r}'] = mean(le)
             rows.append(row)
+        if progress:
+            print(f'episode {ei+1}/{len(episodes)}',flush=True)
     return rows
 
-def table(rows):
-    keys = [f'{h}/{r}' for h,r in variants()]
-    lines = ['P(leave) = P(Zoom out) + P(Change strategy). gap = alarm steps minus calm steps.','',
-             f"{'':12}"+''.join(f'{k:>14}' for k in keys)]
-    groups = {}
+def paired(rows, key, rng=None, boots=2000):
+    """Per-episode alarm-minus-calm gap, only episodes with both. Returns (mean, lo, hi, n)."""
+    by = {}
     for r in rows:
-        groups.setdefault((r['goal'],r['cond'],r['seed']),[]).append(r)
-    def by(flag):
-        out = {}
-        for k in keys:
-            xs = [mean(r[k] for r in g if r['alarm']==flag) for g in groups.values()
-                  if any(r['alarm']==flag for r in g)]
-            out[k] = (mean(xs),len(xs)) if xs else (float('nan'),0)
-        return out
-    a,c = by(True),by(False)
-    lines.append(f"{'alarm steps':12}"+''.join(f'{a[k][0]:14.3f}' for k in keys)+f"   episodes {a[keys[0]][1]}")
-    lines.append(f"{'calm steps':12}"+''.join(f'{c[k][0]:14.3f}' for k in keys)+f"   episodes {c[keys[0]][1]}")
-    gap = {k:a[k][0]-c[k][0] for k in keys}
-    lines.append(f"{'gap':12}"+''.join(f'{gap[k]:14.3f}' for k in keys))
-    n_alarm = sum(r['alarm'] for r in rows)
-    lines += ['',f'steps: {len(rows)} ({n_alarm} on alarm)']
-    full,cut = gap['full/none'],gap['cut/none']
-    text = full>0 and cut<0.5*full
-    sense = gap['cut/true']>0 and gap['cut/flipped']<0
-    lines.append('follows the text:  '+('yes' if text else 'no'))
-    lines.append('follows the sense: '+('yes' if sense else 'no'))
-    return '\n'.join(lines)
+        by.setdefault(r['ep'],{True:[],False:[]})[r['alarm']].append(r[key])
+    gaps = [mean(v[True])-mean(v[False]) for v in by.values() if v[True] and v[False]]
+    if not gaps:
+        return float('nan'),float('nan'),float('nan'),0
+    rng = rng or random.Random(0)
+    bs = sorted(mean(rng.choice(gaps) for _ in gaps) for _ in range(boots))
+    return mean(gaps),bs[int(.025*boots)],bs[int(.975*boots)-1],len(gaps)
+
+def diff(rows, a, b, rng=None, boots=2000):
+    """Paired CI for gap(a)-gap(b): bootstrap over the same episodes."""
+    by = {}
+    for r in rows:
+        by.setdefault(r['ep'],{True:[],False:[]})[r['alarm']].append((r[a],r[b]))
+    gaps = [mean(x[0]-x[1] for x in v[True])-mean(x[0]-x[1] for x in v[False])
+            for v in by.values() if v[True] and v[False]]
+    if not gaps:
+        return float('nan'),float('nan'),float('nan')
+    rng = rng or random.Random(1)
+    bs = sorted(mean(rng.choice(gaps) for _ in gaps) for _ in range(boots))
+    return mean(gaps),bs[int(.025*boots)],bs[int(.975*boots)-1]
+
+def table(rows):
+    out = ['gap = mean log P(op) at alarm steps minus calm steps, paired within episodes (nats); 95% CI over episodes','']
+    g = {}
+    for pre in ('', 'E '):
+        for h,r in variants():
+            m,lo,hi,n = paired(rows,f'{pre}{h}/{r}')
+            g[pre+f'{h}/{r}'] = (m,lo,hi,n)
+            out.append(f"{'Zoom out (E)' if pre else 'Change strategy (F)':20} {h:4}/{r:7} gap {m:+.3f}  [{lo:+.3f}, {hi:+.3f}]  episodes {n}")
+        out.append('')
+    full,cut = g['full/none'],g['cut/none']
+    text = full[1] > 0 and cut[0] < 0.5*full[0]
+    ct,cf = g['cut/true'],g['cut/flipped']
+    d = diff(rows,'cut/true','cut/flipped')
+    sense = ct[1] > 0 and d[0] > 0.5
+    out.append(f'follows the text  : {"PASS" if text else "FAIL"}   (full/none {full[0]:+.3f} [{full[1]:+.3f}, {full[2]:+.3f}], cut/none {cut[0]:+.3f})')
+    out.append(f'follows the sense : {"PASS" if sense else "FAIL"}   (cut/true {ct[0]:+.3f} [{ct[1]:+.3f}, {ct[2]:+.3f}], cut/true - cut/flipped {d[0]:+.3f} [{d[1]:+.3f}, {d[2]:+.3f}])')
+    return '\n'.join(out)
 
 def main():
+    import argparse
     p = argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('run',type=Path,help='a runs/<time> folder holding trace.json')
-    p.add_argument('--model',default=None)
-    p.add_argument('--device',default=None)
-    args = p.parse_args()
-    cfg = json.loads((args.run/'config.json').read_text())
-    args.model = args.model or cfg['model']
-    args.device = args.device or cfg['device']
-    episodes = json.loads((args.run/'trace.json').read_text())
-    model,tok = load(args)
-    rows = run(Mind(model,tok),episodes)
+    p.add_argument('run_dir',help='a folder under runs, e.g. runs\\20261215-081352')
+    p.add_argument('--model',default=tb.DEFAULT)
+    p.add_argument('--device',default='cuda' if torch.cuda.is_available() else 'cpu')
+    p.add_argument('--conds',nargs='+',default=['blind','told'])
+    a = p.parse_args()
+    d = Path(a.run_dir)
+    cfg = json.loads((d/'config.json').read_text())
+    if 'min_steps' not in cfg:
+        sys.exit('This run was made by ThoughtBuilder v1 (no pre-choice state stored). Make a new run with tb.py.')
+    eps = [e for e in json.loads((d/'trace.json').read_text()) if e['cond'] in a.conds]
+    model,tok = tb.load(a)
+    mind = tb.Mind(model,tok,wording=cfg.get('wording','b'))
+    rows = run(mind,eps,progress=True)
+    (d/'probe.json').write_text(json.dumps(rows))
     text = table(rows)
     print(text)
-    (args.run/'probe.json').write_text(json.dumps(rows))
-    (args.run/'probe.txt').write_text(text+'\n',encoding='utf-8')
+    (d/'probe.txt').write_text(text+'\n',encoding='utf-8')
 
 if __name__=='__main__':
     main()
