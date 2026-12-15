@@ -1,0 +1,16 @@
+accuracy = share of the 20 reserved pairs the CURRENT formula gets exactly right; mean = average over the 16 steps
+arm       eps  final   mean  solved  invalid  Test Revise Start Reflect
+qwen        6   0.25   0.10    0.17     0.50   0.32   0.18   0.09   0.41
+told        6   0.06   0.02    0.00     0.51   0.30   0.21   0.05   0.44
+random      6   0.24   0.12    0.17     0.54   0.28   0.21   0.29   0.22
+cycle       6   0.13   0.13    0.00     0.94   0.94   0.00   0.06   0.00
+
+qwen   minus random  mean accuracy -0.019 [-0.120, +0.062]   final +0.008 [-0.125, +0.117]
+told   minus qwen    mean accuracy -0.079 [-0.158, -0.015]   final -0.192 [-0.517, -0.008]
+cycle  minus qwen    mean accuracy +0.036 [-0.103, +0.169]   final -0.117 [-0.500, +0.150]
+cycle  minus random  mean accuracy +0.018 [-0.042, +0.061]   final -0.108 [-0.483, +0.117]
+
+calibration: P(accuracy rises within 3 steps | alarm) minus P(... | calm) = -0.12 [-0.24, -0.00] over 24 episodes with both (167 alarm steps, 144 calm steps)
+  -> alarm steps ARE followed by less progress
+
+formulas written on step 1 (any arm): 9 usable, mean accuracy 0.11 (a random formula scores about 0.05-0.10)
