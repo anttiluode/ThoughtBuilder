@@ -1,5 +1,7 @@
 # ThoughtBuilder
 
+**[Signal Atlas · construction experiment](CONSTRUCTION.md)** — run `python3.13 -u construct.py --live` to watch Qwen test hidden rules. Open [index.html](index.html) locally for the built-in random replay, or use [GitHub Pages](https://anttiluode.github.io/ThoughtBuilder/) after deployment.
+
 Builder in thought space. A small frozen model develops an idea by **choosing operations**, while a sense of its own movement tells it when it is going round in circles.
 
 **v2.** Version 1 was run once on real Qwen and its probe was audited (by ChatGPT and by me). It found real faults, listed under *What changed in v2*. v2 has only passed the tiny-model tests so far; the first real run is the result.
