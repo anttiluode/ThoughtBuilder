@@ -31,9 +31,9 @@ Giving up a route does not give up the goal. After *Change strategy*, the abando
 
     python -m unittest -v
     python -u tb.py                       # 4 goals x 2 seeds x 4 conditions, about 15 minutes on a 3060
-    python -u probe.py runs/<time>        # the test below, no generation
+    python -u probe.py runs\20261215-081352   # use your own run folder name (no < > signs in Windows cmd)
 
-Open `runs/<time>/view.html` in a browser: scrub through each run and watch the path, the circulation curve, the window and the routes given up.
+Open the `view.html` inside your run folder in a browser: scrub through each run and watch the path, the circulation curve, the window and the routes given up.
 
 ## Four conditions
 
