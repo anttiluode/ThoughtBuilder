@@ -134,13 +134,40 @@ Reading, replacing the one above:
 4. On spoken versus computed: at block 18, 107 of 119 steps that repeat in words still move inside (about 90%). This does not mean separate hidden routes to the same sentence; the encoding includes the changing context and operation instruction. It cannot yet be separated from that.
 5. The alarm needs repair (copies of window sentences clear it; it fires on most thoughts anyway).
 
-## Next experiment: imagination (`imagine.py`)
+## Imagine 1: recognising useful thoughts (`imagine.py`)
 
 Instead of asking Qwen to predict which operation will help, show it six anonymous candidate thoughts, one from each operation, in random order, and ask which would most advance the investigation. It uses the recorded branches, so no new generation:
 
     python3.13 -u imagine.py runs\20261215-110059-rewind --rank-file
 
 Compared: random, the model's operation choice, highest novelty, highest goal similarity, Qwen after seeing the candidates, and an oracle ceiling, all on real escape. Pre-registered: Qwen recognises useful thoughts if its real escape beats random with CI above 0; recognition beats choosing if it beats the operation choice with CI above 0; it only follows the metric if it does no better than picking the highest-novelty candidate. Beating "choosing" alone is a low bar (Zoom out is worst), so the first test is the one that matters. `--rank-file` writes a blind sheet (anonymous candidates, no metrics) and a separate key, so a human can rank them; a machine score only measures what the instrument rewards.
+
+## Imagine 1 result (`runs/20261215-110059-rewind/imagine.txt`)
+
+| selector | real escape | valid thoughts |
+|---|---:|---:|
+| random | 0.25 | 0.81 |
+| the model's operation choice | 0.12 | 0.40 |
+| **Qwen after seeing the candidates** | **0.21** | **0.85** |
+| highest goal similarity | 0.26 | 0.56 |
+| highest novelty | 0.36 | 0.54 |
+| oracle | 0.54 | 0.72 |
+
+- **Primary hypothesis fails.** Qwen minus random: -0.04 [-0.09, +0.00]. Qwen minus novelty: -0.15 [-0.31, -0.01]. Recognition does not beat choosing either (+0.08 [-0.04, +0.22]).
+- **Seeing candidates changed its behaviour, not its judgment.** Valid thoughts rise from 40% to 85%, because it stops picking Zoom out's copies. But real escape does not improve.
+- **It never picks the question.** Of 72 sets it picked a Question-operation thought 0 times, and 1 pick ended in a question mark (the goal verbatim), while 140 of 432 candidates were questions. In 22 of the 39 sets that contain an escape, every escape was a question ending in "?". (Found by ChatGPT, verified by me from the recorded picks.) A random pick among non-question candidates scores about 0.19, close to Qwen's 0.21, so avoiding questions explains much of the shortfall.
+- **Likely reading:** asked which thought "would most advance the investigation", a small instruction-tuned model hears "pick the best answer". Its picks were Recall 28, Zoom out 15, Continue 14, Change strategy 8, Compare 7, Question 0. 7 picks were exact copies of window sentences. This is a reading of the prompt, not shown yet.
+- **Position bias:** letter A picked once, D 22 times of 72.
+- **Subject differences** (four goals, too few to generalise): Qwen's pick escaped 0/18 on clouds-and-blood, 0/18 on cities-and-trees (an escape was available in 12 of 18 sets), 6/18 on forgetting, 9/18 on river-delta.
+- **Caution on the metric:** a sentence that ends in a question is worded differently from the window, so the vestibule may reward questions for their form. Whether the Question operation's candidates are better *thoughts* needs a human (`--rank-file`).
+
+## Imagine 2 (`imagine2.py`): what was it asked, and how long did it think?
+
+Same recorded candidates, no new generation of thoughts. Three intentions (answer / investigate / discover) crossed with four amounts of computation before the letter (immediate, 32 filler dots, 128 filler dots, 32 explicit reasoning tokens), and each set scored under all six cyclic rotations of the candidate order, averaged, to remove the position bias.
+
+    python3.13 -u imagine2.py runs\20261215-110059-rewind
+
+It prints real escape, the share of picks that are questions and the share from the Question operation, next to random. Pre-registered (states are the unit): *intention matters* if discover or investigate beats answer (CI above 0); *thinking matters* if 128 dots or explicit beats immediate (CI above 0); *recognition* if any condition beats random (CI above 0). With 12 conditions the best one is chosen after the fact, so it is reported as an upper bound. Internal movement during the dots is not measured here. If the picks are all questions and the escape rises, it still needs a human ranking before it counts as better thinking.
 
 ### What to do next (not done)
 

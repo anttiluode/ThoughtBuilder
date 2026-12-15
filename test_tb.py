@@ -2,7 +2,7 @@ import json, tempfile, unittest
 from pathlib import Path
 import torch
 from transformers import Qwen3Config, Qwen3ForCausalLM
-import tb, probe, rewind, imagine
+import tb, probe, rewind, imagine, imagine2
 from view import write_view
 
 class TinyTok:
@@ -184,6 +184,29 @@ class Tests(unittest.TestCase):
             imagine.rank_sheet(sets,Path(d)/'r.txt',n=2)
             sheet = (Path(d)/'r.txt').read_text()
             self.assertNotIn('escape',sheet.lower()); self.assertNotIn('Zoom out',sheet)
+
+    def test_imagine2(self):
+        import random
+        run = tb.Run(self.mind,tb.GOALS[2],'blind',steps=9,window=3,seed=2,min_steps=4)
+        run.step(); run.step()
+        sets = imagine.sets_from([json.loads(json.dumps(rewind.branch(run,k=2)))])
+        st = sets[0]
+        for i in imagine2.INTENT:
+            self.assertIn(imagine2.INTENT[i],imagine2.build(st,list(range(6)),i))
+        picks = {}
+        for think in imagine2.THINK:
+            pr = imagine2.candidate_probs(self.mind,st,'discover',think)
+            self.assertAlmostEqual(sum(pr),1.0,places=3)
+            picks[('discover',think)] = [max(range(6),key=lambda j: pr[j])]*len(sets)
+        # position bias is removed: the average over rotations is invariant to the stored order
+        shuffled = dict(st,cands=st['cands'][::-1])
+        a = imagine2.candidate_probs(self.mind,st,'answer','immediate')
+        b = imagine2.candidate_probs(self.mind,shuffled,'answer','immediate')
+        for x,y in zip(a,b[::-1]):
+            self.assertAlmostEqual(x,y,places=3)
+        for i in ('answer','investigate'):
+            picks[(i,'immediate')] = [0]*len(sets)
+        self.assertIn('best condition vs random',imagine2.table(sets,picks))
 
 if __name__=='__main__':
     unittest.main()
