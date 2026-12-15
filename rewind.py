@@ -21,7 +21,25 @@ import tb
 
 OPS6 = list('ABCDEF')
 
+def is_artifact(thought):
+    t = thought.strip().upper().lstrip('*# ')
+    return t.startswith('OPERATION CHOSEN') or t.startswith('NEXT THOUGHT:') and len(t) < 20
+
+def exact_echo(thought, goal):
+    return thought.strip().rstrip('?.').lower() == goal.rstrip('?.').lower()
+
+def valid(thought, goal, window):
+    """A thought counts only if it is not the goal question verbatim, not a copy of a sentence already in the
+    window, and not a bare format line."""
+    t = thought.strip()
+    return not (exact_echo(t,goal) or t in [w.strip() for w in window] or is_artifact(t))
+
+def real_escape(r, state):
+    """The vestibule cleared AND the thought is a thought (see valid)."""
+    return bool(r['escape']) and valid(r['thought'],state['goal'],state['window'])
+
 def echoes_goal(thought, goal):
+    """Loose test (starts like the goal question). Kept for comparison; it also catches real answers that begin with the question."""
     """The thought is the goal question again (restating the goal is not a new idea)."""
     t = thought.strip().rstrip('?.').lower()
     return t == goal.rstrip('?.').lower() or goal.lower()[:40] in thought.lower()
@@ -70,43 +88,32 @@ def ci(xs, rng, boots=2000):
     return mean(xs),bs[int(.025*boots)],bs[int(.975*boots)-1]
 
 def table(states, seed=0):
+    """Main score: real escape (vestibule cleared AND a valid thought: not the goal verbatim, not a copy of a
+    window sentence, not a bare format line). A rejected thought counts as a failure, not as missing data."""
     rng = random.Random(seed)
     if not states:
         return 'no stuck states were reached; nothing to rewind'
     rate = lambda s,op,key: mean(float(r[key]) for r in s['ops'][op])
+    real = lambda s,op: mean(float(real_escape(r,s)) for r in s['ops'][op])
+    vrate = lambda s,op: mean(float(valid(r['thought'],s['goal'],s['window'])) for r in s['ops'][op])
     allmean = lambda s,key: mean(rate(s,o,key) for o in OPS6)
-    lines = [f'{len(states)} stuck states, {len(states[0]["ops"]["A"])} samples per operation per state','',
-             f"{'operation':16} {'escape':>7} {'vs others':>10} {'95% CI':>17} {'new':>6} {'fresh':>6} {'goal':>6} {'goal vs all':>12}"]
+    lines = [f'{len(states)} stuck states, {len(states[0]["ops"]["A"])} samples per operation per state',
+             'real = alarm cleared by a valid thought; raw = alarm cleared (as v2 first reported); valid = share of thoughts that are valid','',
+             f"{'operation':16} {'raw':>5} {'real':>6} {'valid':>6} {'real vs others':>15} {'95% CI':>15} {'new':>6} {'goal vs all':>12}"]
     for op in OPS6:
-        esc = [rate(s,op,'escape') for s in states]
-        oth = [rate(s,op,'escape')-mean(rate(s,o,'escape') for o in OPS6 if o != op) for s in states]
+        oth = [real(s,op)-mean(real(s,o) for o in OPS6 if o != op) for s in states]
         m,lo,hi = ci(oth,rng)
         gd = [rate(s,op,'goal')-allmean(s,'goal') for s in states]
-        verdict = 'ESCAPES' if lo > 0 else ''
-        lines.append(f"{op+' '+tb.NAMES[op]:16} {mean(esc):7.2f} {m:+10.2f} [{lo:+.2f},{hi:+.2f}] "
-                     f"{mean(rate(s,op,'new') for s in states):6.2f} {mean(rate(s,op,'fresh') for s in states):6.2f} "
-                     f"{mean(rate(s,op,'goal') for s in states):6.2f} {mean(gd):+12.3f} {verdict}"
-                     f"{'' if abs(mean(gd))<=0.1 else ' (intention drifts)'}")
-    lines += ['','same comparison with thoughts that merely restate the goal left out (states with every sample echoing are skipped):']
-    for op in OPS6:
-        d = []
-        def clean(s,o):
-            v = [float(r['escape']) for r in s['ops'][o] if not echoes_goal(r['thought'],s['goal'])]
-            return mean(v) if v else None
-        for s in states:
-            a = clean(s,op); oth = [x for x in (clean(s,o) for o in OPS6 if o != op) if x is not None]
-            if a is not None and oth:
-                d.append(a-mean(oth))
-        n_echo = sum(echoes_goal(r['thought'],s['goal']) for s in states for r in s['ops'][op])
-        m,lo,hi = ci(d,rng)
-        lines.append(f"{op+' '+tb.NAMES[op]:16} echoes the goal {n_echo:3d}/{sum(len(s['ops'][op]) for s in states)}   "
-                     f"escape vs others {m:+.2f} [{lo:+.2f},{hi:+.2f}]  states {len(d)}")
-    pick = [(rate(s,s['pick'],'escape')-allmean(s,'escape')) for s in states]
+        lines.append(f"{op+' '+tb.NAMES[op]:16} {mean(rate(s,op,'escape') for s in states):5.2f} {mean(real(s,op) for s in states):6.2f} "
+                     f"{mean(vrate(s,op) for s in states):6.2f} {m:+15.2f} [{lo:+.2f},{hi:+.2f}] "
+                     f"{mean(rate(s,op,'new') for s in states):6.2f} {mean(gd):+12.3f}"
+                     f"{' ESCAPES' if lo > 0 else ''}{' (drifts from the goal)' if mean(gd) < -0.1 else ''}")
+    pick = [(real(s,s['pick'])-mean(real(s,o) for o in OPS6)) for s in states]
     m,lo,hi = ci(pick,rng)
     n = {o:sum(s['pick']==o for s in states) for o in OPS6}
     lines += ['',f"model's picks: {', '.join(f'{tb.NAMES[o]} {c}' for o,c in n.items() if c)}",
-              f"model's pick minus average operation (escape): {m:+.2f} [{lo:+.2f}, {hi:+.2f}]  -> "
-              f"{'the model picks helpful operations' if lo > 0 else 'no evidence that its pick is informed'}"]
+              f"model's pick minus average operation (real escape): {m:+.2f} [{lo:+.2f}, {hi:+.2f}]  -> "
+              f"{'the model picks helpful operations' if lo > 0 else 'its pick is WORSE than the average operation' if hi < 0 else 'no evidence that its pick is informed'}"]
     return '\n'.join(lines)
 
 def main():

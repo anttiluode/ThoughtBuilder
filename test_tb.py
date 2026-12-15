@@ -2,7 +2,7 @@ import json, tempfile, unittest
 from pathlib import Path
 import torch
 from transformers import Qwen3Config, Qwen3ForCausalLM
-import tb, probe, rewind
+import tb, probe, rewind, imagine
 from view import write_view
 
 class TinyTok:
@@ -156,9 +156,34 @@ class Tests(unittest.TestCase):
         text = rewind.table([b,b])
         self.assertIn('model\'s pick',text)
         self.assertIn('no stuck states',rewind.table([]))
-        self.assertIn('restate the goal',text)
+        self.assertIn('real',text)
         self.assertTrue(rewind.echoes_goal('What links a river delta to a nervous system?','What links a river delta to a nervous system?'))
+        g = 'What links a river delta to a nervous system?'
+        self.assertTrue(rewind.valid(g+' Hierarchy.' if False else 'What links a river delta to a nervous system is hierarchical flow.',g,[]))
+        self.assertFalse(rewind.valid(g,g,[]))
+        self.assertFalse(rewind.valid('Old sentence.',g,['Old sentence.']))
+        self.assertFalse(rewind.valid('OPERATION CHOSEN: Zoom out.',g,[]))
         self.assertFalse(rewind.echoes_goal('Deltas branch.','What links a river delta to a nervous system?'))
+
+    def test_imagine(self):
+        run = tb.Run(self.mind,tb.GOALS[2],'blind',steps=9,window=3,seed=2,min_steps=4)
+        run.step(); run.step()
+        states = [json.loads(json.dumps(rewind.branch(run,k=2)))]
+        sets = imagine.sets_from(states)
+        self.assertEqual(len(sets),2)
+        for st in sets:
+            self.assertEqual(sorted(c['op'] for c in st['cands']),list('ABCDEF'))
+            self.assertNotIn('Change strategy',imagine.prompt(st))        # operation names never reach the selector
+            self.assertIn('A. ',imagine.prompt(st))
+        self.assertEqual(sets,imagine.sets_from(states))                  # deterministic order
+        q = [imagine.qwen_pick(self.mind,st)[0] for st in sets]
+        self.assertTrue(all(0 <= x < 6 for x in q))
+        text = imagine.table(sets,q)
+        self.assertIn('Qwen recognises useful thoughts',text)
+        with tempfile.TemporaryDirectory() as d:
+            imagine.rank_sheet(sets,Path(d)/'r.txt',n=2)
+            sheet = (Path(d)/'r.txt').read_text()
+            self.assertNotIn('escape',sheet.lower()); self.assertNotIn('Zoom out',sheet)
 
 if __name__=='__main__':
     unittest.main()
