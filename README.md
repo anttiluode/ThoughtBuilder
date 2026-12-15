@@ -220,6 +220,8 @@ Formulas are parsed safely (arithmetic only). **Progress = the share of 20 reser
 
 Pre-registered (paired by rule and seed, bootstrap over episodes): Qwen's operation choice is useful if its mean accuracy beats random with CI above 0; telling it the vestibule helps if told beats qwen; the vestibule is **calibrated** if P(accuracy rises within 3 steps) is lower at alarm steps than at calm steps with the CI of the difference below 0. If alarms are not followed by less progress, they never measured stuckness. `report.txt` also prints how accurate step-1 formulas are, as the chance level.
 
+Fixed after the first look at a run: `cycle` could never write a formula (it tested for all 16 steps), so it now starts with Start over; and a formula followed by an explanation ("a + 2*b because...") was rejected whole, so the parser now keeps only the formula part. Accuracy 0.0 on early steps is mostly "no formula written yet", and 0.1 is 2 of 20 reserved pairs.
+
 Limits: 12 rules is small and 3 of them are easy for any model that guesses; invalid outputs (no parseable pair or formula, a repeated or unavailable pair) waste the step and are counted; the vestibule embeds short strings like "a=3, b=4", where it has little to read. Only the tiny-model tests have run.
 
 ### What to do next (not done)

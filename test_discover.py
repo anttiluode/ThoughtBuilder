@@ -22,7 +22,14 @@ class Tests(unittest.TestCase):
         for bad in ('__import__("os").system("x")','open("f")','a.real','a if b else 1','lambda: 1','a**9','a/b','[1]','"x"','a;b','abs(a=1)','1'*70,'', 'c+1'):
             self.assertIsNone(discover.formula_fn(bad),bad)
         self.assertEqual(discover.extract_formula('f(a,b) = a*b+1.'),'a*b+1')
-        self.assertEqual(discover.extract_formula('**f(a, b) = 2*a**'),'2*a**')
+        self.assertEqual(discover.extract_formula('**f(a, b) = 2*a**'),'2*a')
+        self.assertEqual(discover.extract_formula('f(a,b) = a + 2*b because b doubles the effect'),'a + 2*b')
+        self.assertEqual(discover.extract_formula('f(a,b) = (a+b)%5, which fits the data'),'(a+b)%5')
+        self.assertEqual(discover.extract_formula('f(a,b) = a*b + a. This works.'),'a*b + a')
+        self.assertEqual(discover.extract_formula('f(a,b) = max(a, b) + 2*min(a, b)'),'max(a, b) + 2*min(a, b)')
+        self.assertEqual(discover.extract_formula('f(a,b) = a - b'),'a - b')
+        self.assertEqual(discover.extract_formula('f(a,b) = a * (b + 1)'),'a * (b + 1)')
+        self.assertEqual(discover.extract_formula('f(a,b) = a + b (the sum)'),'a + b')
         self.assertEqual(discover.extract_pair('a=3, b=7'),(3,7))
         self.assertIsNone(discover.extract_pair('try some numbers'))
 
@@ -52,7 +59,8 @@ class Tests(unittest.TestCase):
         cyc = eps[3]
         for before,after in zip(cyc['steps'],cyc['steps'][1:]):
             wrong = before['formula'] is not None and before['wrong']
-            self.assertEqual(after['op'],'R' if wrong else 'T')
+            self.assertEqual(after['op'],'S' if before['formula'] is None else ('R' if wrong else 'T'))
+        self.assertEqual(cyc['steps'][0]['op'],'S')               # it must write a formula first, not test forever
         self.assertEqual(sorted(eps[0]['steps'][0]['layout']),sorted(discover.ORDER))
         self.assertNotEqual(ep.layout(1),ep.layout(2))
 

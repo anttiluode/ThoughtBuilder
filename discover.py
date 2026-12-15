@@ -89,7 +89,22 @@ def extract_formula(text):
     m = re.search(r'f\s*\(\s*a\s*,\s*b\s*\)\s*=\s*([^\n]+)',text)
     if not m:
         return None
-    return m.group(1).strip().strip('`').rstrip('.').strip()
+    rest = m.group(1).strip().strip('`')
+    rest = re.split(r'\s+(?:because|which|where|since|so|and|is|for|when|as|if|that|with|but)\b|;|\.\s|\s[\u2014\u2013]\s|\*\*\s*$',rest)[0]
+    rest, depth, cut = rest.strip(), 0, None
+    for i,ch in enumerate(rest):            # a comma outside brackets ends the formula; max(a, b) keeps its comma
+        depth += ch == '('
+        depth -= ch == ')'
+        if ch == ',' and depth <= 0:
+            cut = i
+            break
+    rest = rest[:cut] if cut is not None else rest
+    rest = rest.strip().strip('`').strip('*').rstrip('.').strip()
+    if formula_fn(rest) is None and ' (' in rest:      # "a+b (the sum)": drop a trailing remark, keep "a * (b+1)"
+        short = rest.split(' (')[0].strip()
+        if formula_fn(short) is not None:
+            return short
+    return rest
 
 def extract_pair(text):
     m = re.search(r'a\s*=\s*(\d)\D+?b\s*=\s*(\d)',text)
@@ -158,7 +173,9 @@ class Episode:
         if self.arm == 'random':
             op = self.rng.choice(ORDER)
         elif self.arm == 'cycle':
-            op = 'R' if self.formula and mismatches(self.fn,self.obs) else 'T'
+            # no formula yet: write one (the old rule tested forever and never wrote any); then repair when
+            # contradicted, else gather evidence
+            op = 'S' if not self.formula else ('R' if mismatches(self.fn,self.obs) else 'T')
         else:
             probs = self.op_probs(self.context(readout),layout)
             op = max(probs,key=probs.get)
