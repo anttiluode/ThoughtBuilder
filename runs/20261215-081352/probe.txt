@@ -1,0 +1,10 @@
+P(leave) = P(Zoom out) + P(Change strategy). gap = alarm steps minus calm steps.
+
+                 full/none     full/true  full/flipped      cut/none      cut/true   cut/flipped
+alarm steps          0.664         0.710         0.699         0.850         0.927         0.829   episodes 18
+calm steps           0.392         0.573         0.606         0.650         0.789         0.825   episodes 32
+gap                  0.272         0.137         0.093         0.200         0.138         0.004
+
+steps: 311 (154 on alarm)
+follows the text:  no
+follows the sense: no
