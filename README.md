@@ -222,6 +222,10 @@ Pre-registered (paired by rule and seed, bootstrap over episodes): Qwen's operat
 
 Fixed after the first look at a run: `cycle` could never write a formula (it tested for all 16 steps), so it now starts with Start over; and a formula followed by an explanation ("a + 2*b because...") was rejected whole, so the parser now keeps only the formula part. Accuracy 0.0 on early steps is mostly "no formula written yet", and 0.1 is 2 of 20 reserved pairs.
 
+**First two Discover runs are void** (`...-162016-discover`, `...-163111-discover`). Every one of the 301 Test steps failed: Qwen wrote "Let's test a few sample values..." instead of naming a pair, so no episode ever received a single observation (`n_obs` 0 throughout). Revise then asked it to fit observations that did not exist (1 valid of 57), `cycle` tested forever, and the "accuracy" numbers are formulas guessed blind (always guessing `a*b` scores 19%, `a+b` 13%; Qwen 25%, random 24%). The printed calibration verdict ("alarm steps are followed by less progress", -0.12) is also void: it can only reflect repeated sentences, not failure to use evidence. Found by ChatGPT, checked by me in both traces. (Also, `Qwen` wrote "the observations suggest f is the product of a and b" with zero observations: justification after a guess.)
+
+Fixed: **Test is now a motor channel.** Qwen picks a, then b, as the highest-probability allowed digit (no text to parse). The software only removes pairs already seen or reserved. The whole reply is kept (not just line 1) when searching for a formula. Each observation line now also shows what the current formula had predicted for that pair, the plain mismatch and nothing more elaborate. Tests check every Test step now produces an observation and never a reserved or repeated pair.
+
 Limits: 12 rules is small and 3 of them are easy for any model that guesses; invalid outputs (no parseable pair or formula, a repeated or unavailable pair) waste the step and are counted; the vestibule embeds short strings like "a=3, b=4", where it has little to read. Only the tiny-model tests have run.
 
 ### What to do next (not done)

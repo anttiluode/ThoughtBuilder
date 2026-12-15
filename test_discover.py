@@ -64,6 +64,29 @@ class Tests(unittest.TestCase):
         self.assertEqual(sorted(eps[0]['steps'][0]['layout']),sorted(discover.ORDER))
         self.assertNotEqual(ep.layout(1),ep.layout(2))
 
+    def test_test_channel_always_produces_an_observation(self):
+        ep = discover.Episode(self.mind,2,'random',1,steps=40,window=3)
+        seen = []
+        for _ in range(40):
+            pair = ep.choose_pair(None)
+            self.assertIsNotNone(pair)
+            self.assertNotIn(pair,ep.reserved); self.assertNotIn(pair,ep.obs)
+            ep.obs[pair] = ep.truth(*pair); seen.append(pair)
+        self.assertEqual(len(set(seen)),40)
+        ep = discover.Episode(self.mind,2,'cycle',0,steps=8,window=3)
+        ep.formula,ep.fn = 'a*a-b',discover.formula_fn('a*a-b')      # a correct formula: nothing to revise, so it tests
+        ep2 = ep.run()
+        tests = [s for s in ep2['steps'] if s['op'] == 'T']
+        self.assertTrue(tests and all(s['valid'] for s in tests))
+        self.assertEqual(max(s['n_obs'] for s in ep2['steps']),len(tests))
+
+    def test_prediction_is_recorded_next_to_the_observation(self):
+        ep = discover.Episode(self.mind,1,'random',0,steps=2,window=3)
+        ep.formula,ep.fn = 'a+b',discover.formula_fn('a+b')
+        pair = ep.choose_pair(None)
+        ep.said[pair] = ep.fn(*pair); ep.obs[pair] = ep.truth(*pair)
+        self.assertIn('your formula then said',ep.context())
+
     def test_scripted_solver_reaches_full_accuracy(self):
         """Plumbing check with no model: feed the right formula through the same path."""
         ep = discover.Episode(self.mind,4,'random',0,steps=1)

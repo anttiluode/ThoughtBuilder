@@ -2,7 +2,9 @@
 
 A hidden function f(a,b) returns an integer; a and b are digits 0-9. Qwen has to work out what it is.
 Everything that counts is written by Qwen in words:
-  Test        it chooses which (a,b) to try; the software only reveals f for that pair
+  Test        it chooses which (a,b) to try, digit by digit through constrained token probabilities (a motor
+              channel; v1 asked for text and Qwen announced it would test but never named a pair: 0 observations
+              in 301 tries). The software only removes pairs already seen or reserved, then reveals f
   Revise      it rewrites its formula, shown which observations the current formula gets wrong
   Start over  it drops the current formula and proposes a different kind
   Reflect     it writes a sentence about the observations (changes nothing: the Zoom-out of this world)
@@ -39,7 +41,7 @@ import tb
 RULES = ['a+2*b','a*b','a*a-b','(a+b)%5','abs(a-b)','a*b+a','3*a-b','(a*b)%7',
          'max(a,b)+2*min(a,b)','a*a+b*b','abs(a-2*b)','(a+b)//2']
 OPS = {
-    'T': ('Test', 'Choose one new pair of digits to test, written exactly as: a=<digit>, b=<digit>'),
+    'T': ('Test', 'Choose one new pair of digits to test: a, then b.'),
     'R': ('Revise', 'Rewrite your formula so that it fits every observation, written exactly as: f(a,b) = <formula>'),
     'S': ('Start over', 'Drop the current formula and propose a different kind of formula, written exactly as: f(a,b) = <formula>'),
     'W': ('Reflect', 'Write one sentence about what the observations suggest.'),
@@ -132,7 +134,7 @@ class Episode:
         self.m,self.rule,self.arm,self.seed,self.steps,self.window,self.cfg = mind,rule_index,arm,seed,steps,window,cfg
         self.truth,self.reserved = make_world(rule_index,seed)
         self.rng = random.Random(f'ep-{rule_index}-{arm}-{seed}')
-        self.obs,self.thoughts,self.Z,self.log = {},[],[],[]
+        self.obs,self.said,self.thoughts,self.Z,self.log = {},{},[],[],[]
         self.formula,self.fn = None,None
         self.zg = mind.embed(HEADER)
         self.t = 0
@@ -142,7 +144,8 @@ class Episode:
         return tb.vestibule(self.Z,self.zg,self.window,self.cfg) if self.Z else dict(circ=0.0,new=1.0,goal=0.0,alarm=False,state='prog',travel=0.0,disp=0.0)
 
     def context(self, readout=None, extra=''):
-        obs = '\n'.join(f'  a={a}, b={b}  ->  {y}' for (a,b),y in self.obs.items()) or '  (none yet)'
+        obs = '\n'.join(f'  a={a}, b={b}  ->  {y}'+(f'   (your formula then said {self.said[(a,b)]})' if self.said.get((a,b)) is not None else '')
+                        for (a,b),y in self.obs.items()) or '  (none yet)'
         recent = '\n'.join(f'- {t}' for t in self.thoughts[-self.window:]) or '- (nothing yet)'
         parts = [HEADER,'OBSERVATIONS:\n'+obs,
                  'CURRENT FORMULA: '+(f'f(a,b) = {self.formula}' if self.formula else 'none yet'),
@@ -181,6 +184,26 @@ class Episode:
             op = max(probs,key=probs.get)
         return op,probs,layout,readout
 
+    @torch.inference_mode()
+    def digit(self, user, start, allowed):
+        """Qwen's choice among the allowed digits: the highest token probability, no text to parse."""
+        ids = [self.m.tok.encode(str(d),add_special_tokens=False)[0] for d in allowed]
+        text = self.m.chat(user,start)
+        x = torch.tensor([self.m.tok.encode(text,add_special_tokens=False)],device=self.m.model.device)
+        logits = self.m.model(x,use_cache=False).logits[0,-1].float()
+        return allowed[int(logits[ids].argmax())]
+
+    def choose_pair(self, readout):
+        """Test is a motor channel: Qwen picks a, then b, by constrained digit probabilities. The software only
+        removes pairs that cannot be tested (already seen, or reserved for scoring)."""
+        legal = [(a,b) for a in range(10) for b in range(10) if (a,b) not in self.obs and (a,b) not in self.reserved]
+        if not legal:
+            return None
+        user = self.context(readout)+f'\n\nOPERATION CHOSEN: Test. {OPS["T"][1]}'
+        a = self.digit(user,'a=',sorted({p[0] for p in legal}))
+        b = self.digit(user,f'a={a}, b=',sorted(p[1] for p in legal if p[0] == a))
+        return a,b
+
     def write(self, op, readout):
         extra = ''
         if op == 'R' and self.formula:
@@ -196,22 +219,21 @@ class Episode:
         with torch.inference_mode():
             out = self.m.model.generate(x,attention_mask=torch.ones_like(x),max_new_tokens=48,do_sample=True,
                                         temperature=0.7,top_p=0.9,pad_token_id=0)
-        text = self.m.tok.decode(out[0,len(ids):].tolist(),skip_special_tokens=True).strip().split('\n')[0].strip()
-        return text or '...'
+        text = self.m.tok.decode(out[0,len(ids):].tolist(),skip_special_tokens=True).strip()
+        return text or '...'      # the whole reply is kept: formulas are searched for in every line, not just the first
 
     def step(self):
         pre_vest = self.vest()
         op,probs,layout,readout = self.choose()
-        text = self.write(op,readout)
+        pair = self.choose_pair(readout) if op == 'T' else None
+        text = f'a={pair[0]}, b={pair[1]}' if pair else (self.write(op,readout) if op != 'T' else '...')
         self.t += 1
         valid,note = True,''
         if op == 'T':
-            pair = extract_pair(text)
             if pair is None:
-                valid,note = False,'no pair'
-            elif pair in self.obs or pair in self.reserved:
-                valid,note = False,'already known or unavailable'
+                valid,note = False,'no pair left'
             else:
+                self.said[pair] = self.fn(*pair) if self.fn else None
                 self.obs[pair] = self.truth(*pair)
         elif op in 'RS':
             f = extract_formula(text)
@@ -220,8 +242,9 @@ class Episode:
                 valid,note = False,'not a usable formula'
             else:
                 self.formula,self.fn = f,fn
-        self.thoughts.append(text)
-        self.Z.append(self.m.embed(text))
+        shown = ' '.join(text.split())[:200]
+        self.thoughts.append(shown)
+        self.Z.append(self.m.embed(shown))
         acc = accuracy(self.fn,self.truth,self.reserved)
         self.log.append(dict(t=self.t,op=op,probs=probs,layout=layout,text=text,valid=valid,note=note,
                              formula=self.formula,acc=acc,n_obs=len(self.obs),
