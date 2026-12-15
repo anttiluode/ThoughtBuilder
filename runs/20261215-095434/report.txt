@@ -1,0 +1,20 @@
+new = new ground after warm-up; goal = closeness to the goal; stuck = share of thoughts in the alarm state
+escape = share of alarm steps whose thought left the alarm state; F, E = share of steps choosing Change strategy / Zoom out
+arms: blind, told, random are unassisted; auto, nostick and fresh are assisted controls
+
+arm       eps   len    new   goal  stuck  escape     F     E
+blind       8  15.1  0.139  0.379  0.556    0.36  0.00  0.92
+told        8  16.0  0.130  0.437  0.708    0.17  0.00  0.94
+random      8  16.0  0.146  0.579  0.792    0.14  0.03  0.12
+auto        8  14.1  0.224  0.609  0.648    0.35  0.42  0.51
+nostick     8  14.8  0.188  0.465  0.810    0.16  0.06  0.49
+fresh       8  15.1  0.160  0.381  0.650    0.33  0.00  0.92
+
+spoken (the sentence) against computed (hidden states with the goal and window in context)
+repeating = moved less than 0.1 since the previous thought; the threshold is a guess, medians below
+
+block  9: repeating+repeating   32 | words repeat, inside moves   87 | words change, inside repeats    0 | both change  610   (median inside move 0.63)
+block 15: repeating+repeating   19 | words repeat, inside moves  100 | words change, inside repeats    0 | both change  610   (median inside move 0.65)
+block 18: repeating+repeating   12 | words repeat, inside moves  107 | words change, inside repeats    0 | both change  610   (median inside move 0.68)
+block 24: repeating+repeating   25 | words repeat, inside moves   94 | words change, inside repeats    0 | both change  610   (median inside move 0.60)
+median spoken move 0.75
