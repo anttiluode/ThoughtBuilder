@@ -1,0 +1,21 @@
+24 stuck states, 72 candidate sets of six
+
+selector    real escape  new ground   goal  valid
+random             0.25        0.18   0.59   0.81
+op-choice          0.12        0.10   0.39   0.40
+novelty            0.36        0.39   0.76   0.54
+goal               0.26        0.36   0.85   0.56
+qwen               0.21        0.12   0.53   0.85
+oracle             0.54        0.37   0.71   0.72
+
+qwen minus random    real escape -0.04 [-0.09, +0.00]
+qwen minus op-choice real escape +0.08 [-0.04, +0.22]
+qwen minus novelty   real escape -0.15 [-0.31, -0.01]
+qwen minus goal      real escape -0.06 [-0.14, +0.04]
+
+Qwen recognises useful thoughts : FAIL
+recognition beats choosing      : FAIL
+better than the novelty metric  : NO (the metric alone does as well)
+
+letter positions picked: {'A': 1, 'B': 17, 'C': 13, 'D': 22, 'E': 9, 'F': 10}
+operation of the thought Qwen picked: Continue 14, Compare 7, Recall 28, Zoom out 15, Change strategy 8
